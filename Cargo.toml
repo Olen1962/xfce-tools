@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+    "assets",
+    # Adicione aqui cada nova aplicação à medida que definir o nome:
+    # "minha-app",
+    "plugins/*",
+]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+authors = ["Olen1962"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Olen1962/xfce-tools"
+rust-version = "1.85"
+
+[workspace.dependencies]
+eframe = "0.31"
+egui = "0.31"
+xfce-ui = { path = "assets" }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

@@ -1,0 +1,17 @@
+# Artefactos de compilação Rust / Cargo
+/target/
+**/*.rs.bk
+*.pdb
+
+# Cargo.lock (mantido opcional em workspaces com binários; descomente se preferir ignorar)
+# Cargo.lock
+
+# Ficheiros temporários de sistema e editores
+.DS_Store
+Thumbs.db
+*~
+*.swp
+*.swo
+.vscode/
+.idea/
+*.iml

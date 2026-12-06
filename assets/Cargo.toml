@@ -1,0 +1,16 @@
+[package]
+name = "xfce-ui"
+description = "Biblioteca visual GTK4 / Libadwaita sobre egui e eframe para a suíte xfce-tools"
+edition.workspace = true
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "xfce_ui"
+path = "libs.rs"
+
+[dependencies]
+eframe.workspace = true
+egui.workspace = true
