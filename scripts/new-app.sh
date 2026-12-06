@@ -14,7 +14,7 @@ NAME="$2"
 
 case "$KIND" in
     app)
-        DIR="$NAME"
+        DIR="apps/$NAME"
         ;;
     plugin)
         DIR="plugins/$NAME"
@@ -135,7 +135,7 @@ EOF
 
 echo "Criado: $DIR/ (pacote: $PKG_NAME)"
 if [ "$KIND" = "app" ]; then
-    echo "Próximo passo: adicione \"$NAME\" à lista 'members' em Cargo.toml."
+    echo "Próximo passo: App detetada automaticamente por 'apps/*' em Cargo.toml.."
 else
     echo "Plugin detetado automaticamente por 'plugins/*' em Cargo.toml."
 fi

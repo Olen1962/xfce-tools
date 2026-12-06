@@ -2,8 +2,7 @@
 resolver = "2"
 members = [
     "assets",
-    # Adicione aqui cada nova aplicação à medida que definir o nome:
-    # "minha-app",
+    "apps/*",
     "plugins/*",
 ]
 
@@ -12,7 +11,7 @@ edition = "2024"
 version = "0.1.0"
 authors = ["Olen1962"]
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/Olen1962/xfce-tools"
+repository = "https://github.com"
 rust-version = "1.85"
 
 [workspace.dependencies]

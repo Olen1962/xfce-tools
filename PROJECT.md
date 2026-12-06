@@ -26,7 +26,7 @@ xfce-tools/
 │   ├── Cargo.toml             # Crate interna `xfce-ui`
 │   ├── libs.rs                # Biblioteca visual GTK4 / Libadwaita sobre egui/eframe
 │   └── icons/                 # Recursos gráficos e ícones partilhados
-├── <app>/                     # Aplicações principais (registadas em Cargo.toml)
+├── apps/<app>/                     # Aplicações principais (registadas em Cargo.toml)
 │   ├── Cargo.toml
 │   └── src/main.rs
 └── plugins/                   # Utilitários leves, applets e ferramentas auxiliares

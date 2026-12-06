@@ -1,0 +1,46 @@
+[package]
+name = "veludo"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# Interface gráfica em Rust puro (sem gtk-rs)
+eframe = "0.31"
+
+# Descodificação de áudio em Rust puro (Symphonia 0.6 + Opus puro)
+symphonia = { version = "0.6", default-features = false, features = [
+    "ogg",
+    "flac",
+    "mp3",
+    "aac",
+    "isomp4",
+    "wav",
+    "pcm",
+    "vorbis",
+] }
+symphonia-core = "0.6"
+symphonia-opus = "0.1"
+
+# Saída de áudio multiplataforma e buffer lock-free SPSC
+cpal = "0.16"
+ringbuf = "0.4"
+
+# Metadados e capas embutidas (ID3, Vorbis Comments, MP4, FLAC, Opus)
+lofty = "0.22"
+
+# Descodificação de capas (PNG, JPEG, WebP, BMP, GIF) em Rust puro
+image = { version = "0.25", default-features = false, features = [
+    "png",
+    "jpeg",
+    "webp",
+    "bmp",
+    "gif",
+] }
+
+# Diálogos nativos sem dependência de GTK no Linux/FreeBSD (via XDG Desktop Portal)
+rfd = { version = "0.15", default-features = false, features = ["async-std", "xdg-portal"] }
+
+# Suporte nativo de áudio OSS (/dev/dsp) em FreeBSD sem bibliotecas C externas
+[target.'cfg(target_os = "freebsd")'.dependencies]
+libc = "0.2"
+

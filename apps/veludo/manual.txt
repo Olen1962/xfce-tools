@@ -1,0 +1,222 @@
+================================================================================
+                          VELUDO — MANUAL PRÁTICO
+================================================================================
+
+Guia rápido para o utilizador: como usar e personalizar o Veludo no dia a dia.
+
+--------------------------------------------------------------------------------
+1. REPRODUÇÃO E FILA DE MÚSICAS
+--------------------------------------------------------------------------------
+- Formatos suportados: OPUS, FLAC, MP3, OGG, WAV, M4A e AAC.
+- Adicionar músicas:
+  * Usa os botões da barra lateral (ou Ctrl+O para ficheiros / Ctrl+Shift+O
+    para pastas).
+  * Arrasta e larga ficheiros ou pastas diretamente para a janela do Veludo.
+  * Abre diretamente a partir do Thunar ("Abrir com → Veludo").
+- Instância única:
+  * Só fica aberta uma janela do Veludo. Se abrires outra música no Thunar,
+    ela é enviada para o Veludo já aberto e começa logo a tocar.
+  * Para apenas adicionar à fila sem interromper a música atual, usa:
+      veludo --enqueue ficheiro.opus
+- Listas de reprodução:
+  * Podes importar e exportar listas .m3u / .m3u8 nas Preferências ou menu.
+  * A fila, a música atual e a posição ficam guardadas ao sair (se a opção
+    "Lembrar lista de reprodução" estiver ativa).
+- Pesquisar e gerir faixas:
+  * Escreve na barra de pesquisa da lateral esquerda para filtrar.
+  * Clica com o botão direito numa faixa para reproduzir a seguir, mover,
+    remover ou ver os detalhes (formato, bitrate, tamanho, ReplayGain).
+
+--------------------------------------------------------------------------------
+2. ATALHOS DE TECLADO
+--------------------------------------------------------------------------------
+(Ativos quando o cursor não está na barra de pesquisa)
+
+  Espaço              Reproduzir / Pausa
+  S                   Parar
+  M                   Silenciar (mute)
+  P / N               Faixa anterior / seguinte
+  Seta Esq. / Dir.    Recuar / avançar 5 segundos
+  Seta Cima / Baixo   Aumentar / diminuir volume
+  Ctrl+L              Localizar faixa atual na lista
+  Ctrl+O              Abrir ficheiros
+  Ctrl+Shift+O        Abrir pasta
+  Ctrl+,              Abrir / fechar Preferências
+  Esc                 Fechar painel aberto (Preferências ou Ferramentas)
+
+--------------------------------------------------------------------------------
+3. APARÊNCIA E TEMAS (Preferências → Aparência e Tema)
+--------------------------------------------------------------------------------
+- Tema: escolhe entre Sistema (automático), Claro ou Escuro.
+- Cor de destaque: seleciona a cor principal dos botões e barras.
+- Tingimento adaptativo: adapta suavemente o fundo à cor dominante da capa
+  do álbum. Se a faixa não tiver capa (ou desligares a opção), usa o tema
+  e a cor de destaque escolhidos.
+- Visualizador de espectro: liga/desliga as barras animadas por baixo da capa.
+
+--------------------------------------------------------------------------------
+4. SOM E EQUALIZADOR (Preferências → Som e Áudio / Equalizador)
+--------------------------------------------------------------------------------
+- Dispositivo de saída:
+  * No FreeBSD usa áudio nativo OSS; noutros sistemas escolhes o dispositivo.
+  * Usa "Tom de teste" para confirmar rapidamente o som.
+- Opções úteis:
+  * Fade suave ao iniciar/pausar.
+  * ReplayGain: equilibra o volume entre faixas/álbuns diferentes.
+  * Pré-amplificação e balanço estéreo (Esq./Dir.).
+- Equalizador de 10 bandas (31 Hz a 16 kHz) + Pré-ganho (-6 a +6 dB):
+  * Vem com 18 predefinições prontas (Plano, Rock, Jazz, Vocal, Noite, etc.).
+  * Criar ou atualizar preset: ajusta as barras, escreve um nome e clica em
+    "Guardar como" (ou carrega em Enter).
+  * Apagar preset: seleciona-o e clica em "Apagar".
+  * Restaurar os 18 presets originais: clica em "↺ Padrões".
+  * Edição manual: podes editar o ficheiro eq_presets.ini num editor de texto
+    e carregar as alterações sem reiniciar clicando em "↺ Recarregar".
+
+  Exemplo de entrada em eq_presets.ini:
+    [meu_estilo]
+    name = Meu Estilo
+    preamp = -1.5
+    bands = 4.0, 3.0, 1.5, 0.0, -0.5, 0.5, 1.5, 2.5, 3.0, 2.0
+
+--------------------------------------------------------------------------------
+5. TEMPORIZADOR DE SONO (Preferências → Temporizador de Sono)
+--------------------------------------------------------------------------------
+- Permite parar a reprodução automaticamente após o tempo escolhido (em
+  minutos) ou no final da faixa atual, com redução suave de volume.
+
+--------------------------------------------------------------------------------
+6. FERRAMENTAS — CONVERSOR DE ÁUDIO (⚒ Ferramentas → Conversor de Áudio)
+--------------------------------------------------------------------------------
+Requer o programa ffmpeg instalado (no FreeBSD: pkg install ffmpeg).
+Funciona em 5 etapas simples:
+
+  Etapa 1 — Origem e Destino
+    * Carrega as músicas da fila atual ou adiciona ficheiros/pastas.
+    * Cada ficheiro mostra o seu formato e bitrate reais (ex.: MP3 • 128k).
+    * Destino padrão: a tua pasta de música (ex.: ~/Música). Se preferires,
+      ativa "Guardar na mesma pasta do ficheiro original" ou escolhe outra.
+
+  Etapa 2 — Formato e Qualidade
+    * Padrão: OPUS 192k (excelente qualidade e tamanho reduzido).
+    * Outros formatos: FLAC, MP3, OGG Vorbis, AAC (.m4a) e WAV.
+    * Aviso de menor qualidade: se tentares subir o bitrate acima do original
+      (ex.: MP3 128k → OPUS 192k) ou passar de formato com perdas para
+      FLAC/WAV, aparece um aviso âmbar a alertar para aumento fictício de
+      tamanho, com um botão rápido "Ajustar para Xk" (podes ignorar e avançar
+      se precisares mesmo).
+    * Escolhe se queres sobrescrever ou ignorar ficheiros já existentes.
+
+  Etapa 3 — Organização, Metadados e Capa
+    * Organizar em pastas por metadados: cria subpastas automaticamente ao
+      converter (padrão: {album}/{track} - {title}).
+    * A escolha fica guardada automaticamente em config.ini para a próxima vez.
+    * Criar estilo próprio: ver secção 8 abaixo.
+    * Preservar metadados: copia artista, álbum, título, ano, género e faixa.
+    * Anexar imagem de capa: embute a capa no ficheiro convertido (funciona
+      em OPUS, OGG, FLAC, MP3 e M4A).
+    * Copiar imagem de capa: copia o ficheiro da capa para a pasta destino.
+    * Por defeito, usa a imagem encontrada na pasta dos originais (cover,
+      folder, front, album, artwork, thumb ou a primeira imagem da pasta).
+      Podes escolher manualmente outra imagem ou clicar em "↺ Original".
+
+  Etapa 4 — Rever e Converter
+    * Mostra o resumo e a pré-visualização dos caminhos de destino.
+    * Ao clicar em "Converter", acompanha o progresso em tempo real (podes
+      cancelar a qualquer momento após o ficheiro em curso).
+
+  Etapa 5 — Resultado Final
+    * Abre automaticamente quando a conversão termina.
+    * Mostra o resumo, eventuais erros e um botão "Abrir pasta de destino".
+
+--------------------------------------------------------------------------------
+7. FERRAMENTAS — ORGANIZADOR DE BIBLIOTECA (⚒ Ferramentas → Organizador)
+--------------------------------------------------------------------------------
+Reorganiza os teus ficheiros existentes em pastas com base nos metadados,
+sem reconverter o áudio:
+- Operação: "Copiar (seguro)" (padrão) ou "Mover".
+- Pasta raiz de destino: por defeito a tua pasta de música (~/Música).
+- Modelo: escolhe um predefinido ou um dos teus estilos personalizados (★).
+- Usa sempre "Pré-visualizar destinos" antes de mover ficheiros.
+
+--------------------------------------------------------------------------------
+8. PERSONALIZAR ESTILOS DE PASTAS E NOMES (config.ini)
+--------------------------------------------------------------------------------
+Etiquetas disponíveis (tanto no Conversor como no Organizador):
+
+  {artist}   Nome do artista
+  {album}    Nome do álbum
+  {title}    Título da faixa
+  {track}    Número da faixa com dois dígitos (01, 02, ...)
+  {year}     Ano do álbum
+  {genre}    Género musical
+  {file}     Nome original do ficheiro (sem extensão)
+
+  Exemplos de modelos:
+    {album}/{track} - {title}
+    {artist}/{year} - {album}/{track} - {title}
+    {genre}/{artist}/{album}/{track} - {title}
+    {album}/{file}
+
+Como guardar o teu próprio estilo na interface:
+  1. Escreve o modelo pretendido no campo de texto (a barra "/" cria pastas).
+  2. Escreve um nome em "Nome do novo estilo...".
+  3. Clica em "Guardar estilo" (ou carrega em Enter).
+  4. O estilo passa a aparecer no menu com "★" (no Conversor e no Organizador).
+  5. Para apagar um estilo criado por ti, seleciona-o e clica em "Apagar".
+
+Também podes editar diretamente o config.ini:
+  conv_organize=true
+  conv_template={artist}/{year} - {album}/{track} - {title}
+  org_template={artist}/{album}/{track} - {title}
+  custom_template=Meu Estilo|{artist}/{year} - {album}/{track} - {title}
+
+--------------------------------------------------------------------------------
+9. ONDE FICAM OS FICHEIROS E COMO PERSONALIZAR CAMINHOS
+--------------------------------------------------------------------------------
+Pasta padrão de configuração: ~/.config/veludo/
+  * config.ini       Preferências gerais, modelos e estilos personalizados
+  * eq_presets.ini   Predefinições do equalizador de 10 bandas
+  * playlist.txt     Fila de reprodução guardada entre sessões
+
+Para mudar qualquer caminho na interface:
+  Vai a Preferências → Biblioteca e Listas → Caminhos e Ficheiros.
+  Podes alterar a pasta de configuração completa (os ficheiros são migrados
+  automaticamente) ou individualmente o eq_presets.ini, o playlist.txt e a
+  pasta inicial de música. Tens botões para Escolher, Abrir pasta, Copiar e
+  repor o Padrão (suporta "~/").
+
+Ordem de prioridade da pasta de configuração:
+  1. Opção --config-dir /caminho  (maior prioridade; abre instância isolada)
+  2. Variável de ambiente VELUDO_CONFIG_DIR=/caminho
+  3. Ficheiro ~/.config/veludo/location.toml (criado ao mudar nas Preferências)
+  4. Pasta padrão ~/.config/veludo/
+
+--------------------------------------------------------------------------------
+10. LINHA DE COMANDOS (EXEMPLOS ÚTEIS)
+--------------------------------------------------------------------------------
+  veludo --help                       Mostra todas as opções
+  veludo --version                    Mostra a versão
+  veludo musica.opus                  Abre e toca (na janela já aberta)
+  veludo --enqueue musica.opus        Adiciona à fila sem interromper
+  veludo --replace ~/Música/Album/    Substitui a fila pelo álbum e toca
+  veludo --play                       Retoma a reprodução
+  veludo --volume 60 --eq night       Define volume e preset EQ
+  veludo --shuffle --repeat playlist  Ativa aleatório e repetir lista
+  veludo --config-dir /tmp/teste      Usa configuração e instância separadas
+
+--------------------------------------------------------------------------------
+11. INSTALAÇÃO DO ÍCONE E INTEGRAÇÃO NO THUNAR (XFCE / FreeBSD / Linux)
+--------------------------------------------------------------------------------
+Na pasta do projeto, após copiar o binário para ~/.bin/veludo (no teu PATH):
+
+  mkdir -p ~/.local/share/icons/hicolor/scalable/apps ~/.local/share/applications
+  cp assets/veludo.svg ~/.local/share/icons/hicolor/scalable/apps/veludo.svg
+  cp veludo.desktop ~/.local/share/applications/veludo.desktop
+  update-desktop-database ~/.local/share/applications 2>/dev/null || true
+  gtk-update-icon-cache ~/.local/share/icons/hicolor 2>/dev/null || true
+
+Nota: se o Thunar já tiver um atalho antigo criado manualmente
+(~/.local/share/applications/userapp-veludo-*.desktop), apaga-o para garantir
+que usa o veludo.desktop oficial com o ícone e a instância única.
+================================================================================

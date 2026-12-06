@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="veludoBg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6B2D6C"/>
+      <stop offset="52%" stop-color="#3E1E5A"/>
+      <stop offset="100%" stop-color="#1E1338"/>
+    </linearGradient>
+    <radialGradient id="veludoGlow" cx="34%" cy="24%" r="68%">
+      <stop offset="0%" stop-color="#D17BBF" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#7B3E8C" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glyphGrad" x1="28" y1="22" x2="98" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#F2E9FB"/>
+      <stop offset="100%" stop-color="#D8C4EE"/>
+    </linearGradient>
+    <linearGradient id="goldAccent" x1="60" y1="54" x2="92" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE066"/>
+      <stop offset="100%" stop-color="#E5A50A"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Sombra/base subtil estilo Adwaita HIG -->
+  <rect x="10" y="14" width="108" height="106" rx="26" fill="#120B22" fill-opacity="0.55"/>
+
+  <!-- Cartão principal em tom veludo -->
+  <rect x="10" y="10" width="108" height="106" rx="26" fill="url(#veludoBg)"/>
+  <rect x="10" y="10" width="108" height="106" rx="26" fill="url(#veludoGlow)"/>
+  <rect x="10.75" y="10.75" width="106.5" height="104.5" rx="25.25"
+        fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1.5"/>
+
+  <!-- V estilizado cujo braço direito sobe e se funde com a Clave de Sol -->
+  <path
+    d="M 28 36
+       L 51 96
+       C 53 101 58 101 60 96
+       L 80 41
+       C 84 29 79 21 73 21
+       C 66 21 63 30 67 44
+       L 78 88
+       C 80 98 73 105 64 104
+       C 59 103.5 56 100 57 96"
+    fill="none"
+    stroke="url(#glyphGrad)"
+    stroke-width="9.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"/>
+
+  <!-- Espiral / barriga característica da Clave de Sol em destaque dourado -->
+  <path
+    d="M 79 44
+       C 92 49 97 64 90 77
+       C 84 88 68 90 61 81
+       C 55 73 59 61 69 59
+       C 77 58 82 64 80 71
+       C 78.5 76 73 77.5 69.5 74.5"
+    fill="none"
+    stroke="url(#goldAccent)"
+    stroke-width="6.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"/>
+
+  <!-- Ponto de remate da espiral -->
+  <circle cx="69.5" cy="73.5" r="3.6" fill="#FFE066"/>
+  <!-- Ponto superior esquerdo de equilíbrio visual -->
+  <circle cx="28" cy="36" r="1.8" fill="#FFFFFF"/>
+</svg>

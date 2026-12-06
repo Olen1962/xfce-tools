@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Veludo
+GenericName=Leitor de Música
+Comment=Leitor de música em Rust com equalizador de 10 bandas e ferramentas
+Exec=veludo %U
+Icon=veludo
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+MimeType=audio/flac;audio/mpeg;audio/ogg;audio/opus;audio/wav;audio/x-wav;audio/mp4;audio/aac;audio/x-m4a;audio/x-mpegurl;application/x-mpegurl;
+StartupNotify=true
+StartupWMClass=veludo
+SingleMainWindow=true

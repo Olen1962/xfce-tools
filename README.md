@@ -29,7 +29,7 @@ Utilize o script POSIX incluído (compatível com `/bin/sh` no FreeBSD e Linux):
 
 ```sh
 # Criar uma aplicação principal na raiz do workspace
-sh scripts/new-app.sh app <nome>
+sh scripts/new-app.sh app <nome> # cria em apps/<nome>/
 
 # Criar um plugin em plugins/<nome> (detetado automaticamente por plugins/*)
 sh scripts/new-app.sh plugin <nome>
