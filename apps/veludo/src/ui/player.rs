@@ -88,7 +88,7 @@ pub fn render_active_track(
     let avail_rect = ui.available_rect_before_wrap();
     // Altura da barra inferior responsiva: espaço suficiente para controlos + volume sem cortes.
     let avail_h = (ui.clip_rect().bottom() - avail_rect.top() - 2.0).max(320.0);
-    let dock_height = (avail_h * 0.38).clamp(188.0, 208.0);
+    let dock_height = (avail_h * 0.30).clamp(156.0, 176.0);
     let outer_pad = 16.0_f32;
     let visible_h = avail_h.max(dock_height + 100.0);
     let visible_w = (ui.clip_rect().right() - avail_rect.left() - 2.0)
@@ -453,6 +453,40 @@ pub fn render_active_track(
                 if gtk4::gtk_button_flat(ui, "⏭").clicked() {
                     actions.next = true;
                 }
+
+                // Espaço (sem linha) entre transporte e modos, na mesma linha.
+                ui.add_space(10.0);
+
+                let repeat_lbl = match app.repeat_mode {
+                    RepeatMode::Off { .. } => "🔁 Repetir",
+                    RepeatMode::Playlist => "🔁 Lista",
+                    RepeatMode::Track => "🔂 Faixa",
+                };
+                let repeat_resp = if app.repeat_mode != RepeatMode::Off {
+                    gtk4::gtk_button_pill(ui, repeat_lbl, false)
+                } else {
+                    gtk4::gtk_button_flat(ui, repeat_lbl)
+                };
+                if repeat_resp
+                    .on_hover_text("Modo de repetição (Desligado / Lista / Faixa)")
+                    .clicked()
+                {
+                    app.repeat_mode = app.repeat_mode.next();
+                    app.config_dirty = true;
+                }
+
+                let shuffle_resp = if app.shuffle {
+                    gtk4::gtk_button_pill(ui, "🔀", false)
+                } else {
+                    gtk4::gtk_button_flat(ui, "🔀")
+                };
+                if shuffle_resp
+                    .on_hover_text("Reprodução aleatória (Ativa/Desativa)")
+                    .clicked()
+                {
+                    app.shuffle = !app.shuffle;
+                    app.config_dirty = true;
+                }
             });
             let actual_w = row_inner.response.rect.width();
             ui.ctx().data_mut(|d| {
@@ -460,54 +494,7 @@ pub fn render_active_track(
             });
         });
 
-        left_ui.add_space(2.0);
-
-        // Modos de repetição / aleatório + atalhos (quebra para linha seguinte se faltar espaço).
-        left_ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().button_padding = egui::vec2(8.0, 5.0);
-            ui.spacing_mut().item_spacing.x = 10.0;
-            ui.spacing_mut().item_spacing.y = 4.0;
-
-            let repeat_lbl = match app.repeat_mode {
-                RepeatMode::Off { .. } => "🔁 Repetir",
-                RepeatMode::Playlist => "🔁 Lista",
-                RepeatMode::Track => "🔂 Faixa",
-            };
-            let repeat_resp = if app.repeat_mode != RepeatMode::Off {
-                gtk4::gtk_button_pill(ui, repeat_lbl, false)
-            } else {
-                gtk4::gtk_button_flat(ui, repeat_lbl)
-            };
-            if repeat_resp
-                .on_hover_text("Modo de repetição (Desligado / Lista / Faixa)")
-                .clicked()
-            {
-                app.repeat_mode = app.repeat_mode.next();
-                app.config_dirty = true;
-            }
-
-            let shuffle_resp = if app.shuffle {
-                gtk4::gtk_button_pill(ui, "🔀", false)
-            } else {
-                gtk4::gtk_button_flat(ui, "🔀")
-            };
-            if shuffle_resp
-                .on_hover_text("Reprodução aleatória (Ativa/Desativa)")
-                .clicked()
-            {
-                app.shuffle = !app.shuffle;
-                app.config_dirty = true;
-            }
-
-            ui.add_space(8.0);
-            ui.label(
-                egui::RichText::new("Atalhos: Espaço/S/P/N • Setas: ±5s/Vol")
-                    .small()
-                    .color(ui.visuals().weak_text_color()),
-            );
-        });
-
-        // Margem inferior folgada para que "Lista" e os atalhos não encostem à borda.
+        // Margem inferior folgada para que os controlos não encostem à borda.
         left_ui.add_space(12.0);
     }
 
@@ -545,10 +532,8 @@ pub fn render_active_track(
             },
         );
 
-        vol_ui.add_space(4.0);
-
         // Altura do slider calculada para nunca empurrar a % para fora do dock.
-        let slider_h = (dock_rect.height() - 120.0).clamp(40.0, 68.0);
+        let slider_h = (dock_rect.height() - 128.0).clamp(34.0, 54.0);
         vol_ui.allocate_ui_with_layout(
             egui::vec2(vol_col_w, slider_h),
             egui::Layout::top_down(egui::Align::Center),
@@ -572,8 +557,6 @@ pub fn render_active_track(
             },
         );
 
-        vol_ui.add_space(4.0);
-
         let vol_pct = if app.muted {
             "Mudo".to_string()
         } else {
@@ -588,6 +571,6 @@ pub fn render_active_track(
             },
         );
         // Margem inferior folgada para a percentagem não encostar à borda do painel.
-        vol_ui.add_space(16.0);
+        vol_ui.add_space(14.0);
     }
 }
