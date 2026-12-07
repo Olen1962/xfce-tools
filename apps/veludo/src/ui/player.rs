@@ -88,8 +88,8 @@ pub fn render_active_track(
     let avail_rect = ui.available_rect_before_wrap();
     // Altura da barra inferior responsiva: espaço suficiente para controlos + volume sem cortes.
     let avail_h = (ui.clip_rect().bottom() - avail_rect.top() - 2.0).max(320.0);
-    let dock_height = (avail_h * 0.32).clamp(152.0, 172.0);
-    let outer_pad = 12.0_f32;
+    let dock_height = (avail_h * 0.38).clamp(188.0, 208.0);
+    let outer_pad = 16.0_f32;
     let visible_h = avail_h.max(dock_height + 100.0);
     let visible_w = (ui.clip_rect().right() - avail_rect.left() - 2.0)
         .min(avail_rect.width())
@@ -317,7 +317,7 @@ pub fn render_active_track(
         egui::StrokeKind::Inside,
     );
 
-    let dock_inner_rect = dock_rect.shrink2(egui::vec2(14.0, 12.0));
+    let dock_inner_rect = dock_rect.shrink2(egui::vec2(14.0, 16.0));
     let vol_col_w = 72.0_f32;
     let sep_col_w = 20.0_f32;
     let left_col_w = (dock_inner_rect.width() - vol_col_w - sep_col_w).max(180.0);
@@ -349,7 +349,7 @@ pub fn render_active_track(
                 .layout(egui::Layout::top_down(egui::Align::LEFT)),
         );
         left_ui.shrink_clip_rect(left_col_rect);
-        left_ui.spacing_mut().item_spacing.y = 2.0;
+        left_ui.spacing_mut().item_spacing.y = 3.0;
 
         let bar_rect = left_ui
             .scope(|ui| {
@@ -507,8 +507,8 @@ pub fn render_active_track(
             );
         });
 
-        // Padding inferior para que nada fique cortado pela margem da janela.
-        left_ui.add_space(4.0);
+        // Margem inferior folgada para que "Lista" e os atalhos não encostem à borda.
+        left_ui.add_space(12.0);
     }
 
     // Coluna direita: Volume vertical alinhado ao centro
@@ -519,7 +519,7 @@ pub fn render_active_track(
                 .layout(egui::Layout::top_down(egui::Align::Center)),
         );
         vol_ui.shrink_clip_rect(vol_col_rect);
-        vol_ui.spacing_mut().item_spacing.y = 4.0;
+        vol_ui.spacing_mut().item_spacing.y = 6.0;
         vol_ui.spacing_mut().slider_width = 56.0;
 
         let vol_icon = if app.muted || app.volume <= 0.01 {
@@ -529,8 +529,9 @@ pub fn render_active_track(
         } else {
             "🔊"
         };
+        // Área do ícone com altura >= min_size do botão (32 px) para não sobrepor.
         vol_ui.allocate_ui_with_layout(
-            egui::vec2(vol_col_w, 24.0),
+            egui::vec2(vol_col_w, 34.0),
             egui::Layout::top_down(egui::Align::Center),
             |ui| {
                 ui.spacing_mut().button_padding = egui::vec2(8.0, 4.0);
@@ -547,7 +548,7 @@ pub fn render_active_track(
         vol_ui.add_space(4.0);
 
         // Altura do slider calculada para nunca empurrar a % para fora do dock.
-        let slider_h = (dock_rect.height() - 96.0).clamp(44.0, 72.0);
+        let slider_h = (dock_rect.height() - 120.0).clamp(40.0, 68.0);
         vol_ui.allocate_ui_with_layout(
             egui::vec2(vol_col_w, slider_h),
             egui::Layout::top_down(egui::Align::Center),
@@ -571,7 +572,7 @@ pub fn render_active_track(
             },
         );
 
-        vol_ui.add_space(2.0);
+        vol_ui.add_space(4.0);
 
         let vol_pct = if app.muted {
             "Mudo".to_string()
@@ -586,7 +587,7 @@ pub fn render_active_track(
                 ui.small(vol_pct);
             },
         );
-        // Padding inferior calculado para manter a % sempre dentro do dock.
-        vol_ui.add_space(4.0);
+        // Margem inferior folgada para a percentagem não encostar à borda do painel.
+        vol_ui.add_space(16.0);
     }
 }
