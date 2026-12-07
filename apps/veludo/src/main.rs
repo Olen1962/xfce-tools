@@ -7,7 +7,6 @@ mod config;
 mod icon;
 mod instance;
 mod library;
-mod libs;
 mod models;
 mod theme;
 mod tools;

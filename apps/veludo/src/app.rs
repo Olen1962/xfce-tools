@@ -25,7 +25,7 @@ use crate::library::{
     collect_audio_files_recursive, decode_cover_texture, is_m3u_playlist_file,
     is_supported_audio_file, parse_m3u_file, read_track_metadata,
 };
-use crate::libs::{gtk4, Gtk4Config};
+use xfce_ui::{gtk4, Gtk4Config};
 use crate::models::{
     next_random_index, AudioCommand, AudioEvent, AudioOutputOption, ConverterStep, LibraryEvent,
     PathTarget, PrefSection, RepeatMode, SourceAudioInfo, ThemeMode, ToolEvent, ToolSection,
@@ -2982,8 +2982,21 @@ impl eframe::App for VeludoPlayerApp {
                     }
                 },
                 |ui| {
-                    let theme_btn = if self.is_dark { "☀ Claro" } else { "🌙 Escuro" };
-                    if gtk4::gtk_button_flat(ui, theme_btn).clicked() {
+                    let (theme_btn, theme_tooltip) = if self.is_dark {
+                        (
+                            "☀ Claro",
+                            "Alternar para tema claro (Adwaita Light) — também em Preferências → Aparência → Tema",
+                        )
+                    } else {
+                        (
+                            "🌙 Escuro",
+                            "Alternar para tema escuro (Adwaita Dark) — também em Preferências → Aparência → Tema",
+                        )
+                    };
+                    if gtk4::gtk_button_flat(ui, theme_btn)
+                        .on_hover_text(theme_tooltip)
+                        .clicked()
+                    {
                         actions.toggle_theme = true;
                     }
                 },

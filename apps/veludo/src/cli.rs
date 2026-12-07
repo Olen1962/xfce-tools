@@ -84,8 +84,7 @@ fn parse_volume(val: &str) -> Result<f32, String> {
 
 pub fn help_text() -> String {
     format!(
-        "Veludo {} — Leitor de música em Rust (GTK4/Adwaita via src/libs.rs)\n\
-         \n\
+        "Veludo {} — Leitor de música em Rust (GTK4/Adwaita via xfce-ui)\n\u{20}\n\
          UTILIZAÇÃO:\n\
          \x20 veludo [OPÇÕES] [FICHEIROS | PASTAS | LISTAS .m3u/.m3u8 | file://...]\n\
          \n\

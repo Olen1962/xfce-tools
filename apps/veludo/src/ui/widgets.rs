@@ -1,7 +1,7 @@
 use eframe::egui;
 
 use crate::app::VeludoPlayerApp;
-use crate::libs::gtk4;
+use xfce_ui::gtk4;
 use crate::models::{format_file_size, format_time, Track};
 
 fn measure_text_width(ui: &egui::Ui, text: &str) -> f32 {

@@ -1,7 +1,7 @@
 use eframe::egui;
 
 use crate::app::VeludoPlayerApp;
-use crate::libs::gtk4;
+use xfce_ui::gtk4;
 use crate::models::{format_time, PrefSection, ToolSection, Track};
 
 use super::widgets::{fit_sidebar_label, veludo_search_entry};

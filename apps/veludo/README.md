@@ -1,6 +1,8 @@
 # Veludo
 
-Leitor de música de ambiente de trabalho escrito em **Rust** (`egui` / `eframe`), com estética **GTK4 / libadwaita** implementada através do módulo local `src/libs.rs` (sem dependência de `gtk-rs`), desenhado para **FreeBSD** e **Linux** (com suporte adicional de caminhos para Windows).
+Leitor de música de ambiente de trabalho escrito em **Rust** (`egui` / `eframe`), com estética **GTK4 / libadwaita** implementada através da crate interna `xfce-ui` (`assets/libs.rs`, sem dependência de `gtk-rs`), desenhado para **FreeBSD** e **Linux** (com suporte adicional de caminhos para Windows).
+
+Sem dependência de GTK4/Qt em *runtime*: a interface é construída exclusivamente sobre `egui`/`eframe` e a biblioteca visual interna do monorepo (`xfce-ui`), que emula o estilo Adwaita/GTK4. O objetivo do Veludo é substituir utilitários de espaço de utilizador (*user-space*) do ambiente XFCE, mantendo intactos os componentes centrais (`xfwm4`, `xfce4-panel`, `xfce4-session`).
 
 ---
 
@@ -33,7 +35,7 @@ Leitor de música de ambiente de trabalho escrito em **Rust** (`egui` / `eframe`
 - **Compatibilidade retroativa:** configurações antigas de 5 bandas são interpoladas automaticamente para 10 bandas; IDs legados (`bass` → `bass_boost`, `voice` → `vocal`) são normalizados.
 
 ### Interface e aparência
-- Estética **Adwaita / GTK4** via `src/libs.rs`, com símbolos seguros para fontes padrão no FreeBSD.
+- Estética **Adwaita / GTK4** via a crate interna `xfce-ui` (`assets/libs.rs`), com símbolos seguros para fontes padrão no FreeBSD.
 - **Temas:** Sistema (deteção automática), Claro e Escuro.
 - **Cores de destaque** personalizáveis.
 - **Tingimento adaptativo** do fundo a partir da capa do álbum em reprodução.
@@ -59,7 +61,7 @@ Acessível através do botão **⚒ Ferramentas** na barra lateral esquerda (log
 
 ## Estrutura do projeto
 
-Os ficheiros `Cargo.toml` e `src/libs.rs` mantêm-se intactos (nenhuma nova dependência necessária). Se quiseres renomear também o binário compilado, altera apenas `name = "veludo"` em `Cargo.toml`.
+Os ficheiros `Cargo.toml` e a crate interna `xfce-ui` (`assets/libs.rs` na raiz do monorepo) mantêm-se intactos (nenhuma nova dependência necessária). Se quiseres renomear também o binário compilado, altera apenas `name = "veludo"` em `Cargo.toml`.
 
 ```text
 .
@@ -70,7 +72,6 @@ Os ficheiros `Cargo.toml` e `src/libs.rs` mantêm-se intactos (nenhuma nova depe
 ├── assets/
 │   └── veludo.svg              # Ícone vetorial Adwaita (V fundido com Clave de Sol)
 └── src/
-    ├── libs.rs                 # Widgets/estilo GTK4/Adwaita (mantido intacto)
     ├── main.rs                 # Ponto de entrada, instância única, ícone e arranque CLI
     ├── cli.rs                  # Parser CLI sem dependências (ficheiros, pastas, file://, flags)
     ├── icon.rs                 # Ícone de janela 128×128 RGBA gerado em Rust puro
@@ -94,6 +95,8 @@ Os ficheiros `Cargo.toml` e `src/libs.rs` mantêm-se intactos (nenhuma nova depe
         ├── tools.rs            # Painel de Ferramentas (Conversor de Áudio e Organizador)
         ├── preferences.rs      # As 6 secções de preferências (inclui Caminhos e Ficheiros)
         └── widgets.rs          # Barra de pesquisa, truncamento, cartão de capa, drop overlay e detalhes
+
+A biblioteca visual `xfce-ui` fica na raiz do monorepo em `assets/libs.rs` (crate interna, importada como `use xfce_ui::{gtk4, Gtk4Config};`) e não é copiada para `src/`.
 ```
 
 ---
@@ -207,14 +210,17 @@ gtk-update-icon-cache ~/.local/share/icons/hicolor 2>/dev/null || true
 
 ## Compilação e execução
 
-Na raiz do projeto (onde está o `Cargo.toml`):
+Na raiz do projeto (onde está o `Cargo.toml` do workspace):
 
 ```sh
-# Extrair os módulos atualizados (sem tocar em src/libs.rs nem Cargo.toml)
-unzip -o veludo_src_v5_icon_single.zip
+# Verificar que compila limpo (sem dependência GTK4/Qt em runtime)
+cargo check -p veludo
 
-# Compilar (ou `cargo build` para testes rápidos em debug)
-cargo build --release
+# Compilar em modo release
+cargo build --release -p veludo
+
+# Executar diretamente
+cargo run -p veludo
 ```
 
 ---

@@ -12,7 +12,7 @@ use crate::config::{
     read_location_pointer, resolve_config_dir_with_source, resolve_eq_presets_path,
     resolve_music_dir, resolve_playlist_path,
 };
-use crate::libs::gtk4;
+use xfce_ui::gtk4;
 use crate::models::{PathTarget, PrefSection, ThemeMode, Track};
 use crate::theme::{accent_preset_by_id, ACCENT_PRESETS};
 
@@ -511,14 +511,20 @@ fn render_equalizer(
                                 app.sync_sound_params_to_engine();
                             }
                         }
-                        if gtk4::gtk_button_flat(ui, "Repor Plano").clicked() {
+                        if gtk4::gtk_button_flat(ui, "Repor Plano")
+                            .on_hover_text("Coloca todas as bandas e o pré-ganho a 0.0 dB")
+                            .clicked()
+                        {
                             app.eq_preamp_db = 0.0;
                             app.eq_bands = [0.0; EQ_BAND_COUNT];
                             app.eq_preset_id = "flat".to_string();
                             app.sync_sound_params_to_engine();
                         }
+                        ui.add_space(16.0);
+                        ui.separator();
+                        ui.add_space(16.0);
                         if gtk4::gtk_button_flat(ui, "↺ Recarregar")
-                            .on_hover_text("Recarregar predefinições de eq_presets.ini")
+                            .on_hover_text("Recarregar predefinições do ficheiro eq_presets.ini")
                             .clicked()
                         {
                             reload_requested = true;
@@ -572,6 +578,9 @@ fn render_equalizer(
                         {
                             delete_requested = true;
                         }
+                        ui.add_space(16.0);
+                        ui.separator();
+                        ui.add_space(16.0);
                         if gtk4::gtk_button_flat(ui, "↺ Padrões")
                             .on_hover_text("Restaurar os 18 presets de origem em eq_presets.ini")
                             .clicked()
@@ -591,7 +600,7 @@ fn render_equalizer(
                                 ui.label("Pré-ganho EQ");
                             },
                         );
-                        let slider_w = (ui.available_width() - 120.0).clamp(120.0, 360.0);
+                        let slider_w = (ui.available_width() - 170.0).clamp(120.0, 360.0);
                         ui.spacing_mut().slider_width = slider_w;
                         let pre_resp = ui.add_enabled(
                             app.eq_enabled,
@@ -607,23 +616,49 @@ fn render_equalizer(
                             );
                             app.sync_sound_params_to_engine();
                         }
-                        let pre_txt = if app.eq_preamp_db.abs() < 0.05 {
-                            "0.0 dB".to_string()
+                        // Dois valores à direita: o pré-ganho definido pelo preset
+                        // selecionado e o ganho/ compensação atualmente ativo no slider.
+                        let preset_preamp = find_eq_preset(&app.eq_presets, &app.eq_preset_id)
+                            .map(|p| p.preamp_db)
+                            .unwrap_or(0.0);
+                        let preset_txt = if preset_preamp.abs() < 0.05 {
+                            "Preset: 0.0 dB".to_string()
                         } else {
-                            format!("{:+.1} dB", app.eq_preamp_db)
+                            format!("Preset: {preset_preamp:+.1} dB")
                         };
-                        ui.small(egui::RichText::new(pre_txt).color(muted_color));
-                        if app.eq_preamp_db.abs() >= 0.05
-                            && gtk4::gtk_button_flat(ui, "0 dB").clicked()
-                        {
-                            app.eq_preamp_db = 0.0;
-                            app.eq_preset_id = detect_eq_preset_id(
-                                &app.eq_presets,
-                                &app.eq_bands,
-                                app.eq_preamp_db,
-                            );
-                            app.sync_sound_params_to_engine();
-                        }
+                        let active_txt = if app.eq_preamp_db.abs() < 0.05 {
+                            "Ajuste atual: 0.0 dB".to_string()
+                        } else {
+                            format!("Ajuste atual: {:+.1} dB", app.eq_preamp_db)
+                        };
+                        let active_differs = (app.eq_preamp_db - preset_preamp).abs() >= 0.05;
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(170.0, 22.0),
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
+                                if app.eq_preamp_db.abs() >= 0.05
+                                    && gtk4::gtk_button_flat(ui, "0 dB").clicked()
+                                {
+                                    app.eq_preamp_db = 0.0;
+                                    app.eq_preset_id = detect_eq_preset_id(
+                                        &app.eq_presets,
+                                        &app.eq_bands,
+                                        app.eq_preamp_db,
+                                    );
+                                    app.sync_sound_params_to_engine();
+                                }
+                                ui.small(egui::RichText::new(preset_txt).color(muted_color));
+                                ui.small(
+                                    egui::RichText::new(active_txt)
+                                        .color(if active_differs {
+                                            ui.visuals().strong_text_color()
+                                        } else {
+                                            muted_color
+                                        }),
+                                );
+                            },
+                        );
                     });
 
                     ui.add_space(14.0);

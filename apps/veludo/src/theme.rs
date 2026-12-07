@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 
-use crate::libs::AdwAccent;
+use xfce_ui::AdwAccent;
 
 pub const ACCENT_PRESETS: &[(&str, &str, AdwAccent)] = &[
     ("blue", "Azul", AdwAccent::Blue),

@@ -4,7 +4,7 @@ use crate::app::VeludoPlayerApp;
 use crate::config::{
     default_music_dir_path, expand_tilde, open_folder_in_system, resolve_music_dir,
 };
-use crate::libs::gtk4;
+use xfce_ui::gtk4;
 use crate::models::{ConverterStep, PathTarget, ToolSection};
 use crate::tools::{
     evaluate_conversion_quality, format_source_quality_badge, suggest_safe_bitrate_kbps,
@@ -318,7 +318,8 @@ fn render_conv_step_files(
                     egui::RichText::new(format!("Ficheiros de origem ({})", app.conv_files.len()))
                         .strong(),
                 );
-                ui.add_space(8.0);
+                ui.add_space(14.0);
+                ui.spacing_mut().item_spacing.x = 14.0;
                 if gtk4::gtk_button_flat(ui, "Usar fila atual").clicked() {
                     actions.tool_use_playlist = Some(false);
                 }
@@ -443,8 +444,8 @@ fn render_conv_step_files(
                     .or_else(default_music_dir_path);
                 let hint = default_dir
                     .as_ref()
-                    .map(|p| format!("Padrão: {}", p.display()))
-                    .unwrap_or_else(|| "Padrão: ~/Música".to_string());
+                    .map(|p| format!("Pasta predefinida: {} (deixe vazio para usar esta)", p.display()))
+                    .unwrap_or_else(|| "Pasta predefinida: ~/Música (deixe vazio para usar esta)".to_string());
                 ui.label(egui::RichText::new("Pasta de destino").strong());
                 ui.add_space(4.0);
                 egui::Frame::NONE
@@ -464,8 +465,9 @@ fn render_conv_step_files(
                             app.conv_preview.clear();
                         }
                     });
-                ui.add_space(6.0);
+                ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 14.0;
                     if gtk4::gtk_button_flat(ui, "Escolher...").clicked() {
                         actions.pick_path = Some(PathTarget::ConverterOutputDir);
                     }
@@ -856,13 +858,18 @@ fn render_template_selector(
         app.save_custom_org_template(ctx, &tpl_snapshot);
     }
 
-    ui.add_space(3.0);
-    ui.small(
-        egui::RichText::new(
-            "Etiquetas: {artist}, {album}, {title}, {track}, {year}, {genre}, {file} (guardado automaticamente)",
-        )
-        .color(muted_color),
-    );
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.add_space(4.0);
+        ui.label(
+            egui::RichText::new(
+                "Etiquetas disponíveis: {artist}, {album}, {title}, {track}, {year}, {genre}, {file} (auto)",
+            )
+            .small()
+            .color(muted_color),
+        );
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1350,9 +1357,11 @@ fn render_organizer(
                         if gtk4::gtk_button_flat(ui, "Usar fila atual").clicked() {
                             actions.tool_use_playlist = Some(true);
                         }
+                        ui.add_space(10.0);
                         if gtk4::gtk_button_flat(ui, "Adicionar ficheiros...").clicked() {
                             actions.tool_pick_files = Some(true);
                         }
+                        ui.add_space(10.0);
                         if gtk4::gtk_button_flat(ui, "Adicionar pasta...").clicked() {
                             actions.tool_pick_folder = Some(true);
                         }
@@ -1435,6 +1444,7 @@ fn render_organizer(
                         if gtk4::gtk_button_flat(ui, "Escolher...").clicked() {
                             actions.pick_path = Some(PathTarget::OrganizerOutputDir);
                         }
+                        ui.add_space(10.0);
                         let open_target = if app.org_output_dir.trim().is_empty() {
                             default_dir
                         } else {

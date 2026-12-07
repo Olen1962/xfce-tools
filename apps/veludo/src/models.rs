@@ -40,14 +40,6 @@ impl RepeatMode {
             RepeatMode::Track => RepeatMode::Off,
         }
     }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            RepeatMode::Off => "🔁 Sem Repetição",
-            RepeatMode::Playlist => "🔁 Repetir Lista",
-            RepeatMode::Track => "🔂 Repetir Faixa",
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

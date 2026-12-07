@@ -3694,6 +3694,7 @@ dependencies = [
  "symphonia",
  "symphonia-core",
  "symphonia-opus",
+ "xfce-ui",
 ]
 
 [[package]]

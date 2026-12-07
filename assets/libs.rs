@@ -657,6 +657,18 @@ impl Gtk4Config {
         ctx.set_pixels_per_point(self.scale_factor);
     }
 
+    /// Devolve um estilo para aplicar à ScrollArea, colorindo a scrollbar com o destaque actual.
+    /// O conteúdo da ScrollArea deve repor o estilo original para não alterar os restantes controlos.
+    pub fn scrollbar_style(&self, base: &Style) -> Style {
+        let mut style = base.clone();
+        style.spacing.scroll.foreground_color = true;
+        style.spacing.scroll.bar_width = if self.overlay_scrollbars { 6.0 } else { 9.0 };
+        style.visuals.widgets.inactive.fg_stroke.color = self.palette.accent_color;
+        style.visuals.widgets.hovered.fg_stroke.color = self.palette.accent_color;
+        style.visuals.widgets.active.fg_stroke.color = self.palette.accent_color;
+        style
+    }
+
     /// Instala a fonte Cantarell / Adwaita Sans (se disponível no sistema FreeBSD/Linux)
     pub fn install_fonts(&self, ctx: &Context) {
         let mut fonts = FontDefinitions::default();

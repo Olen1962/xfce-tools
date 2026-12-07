@@ -2,8 +2,8 @@ use eframe::egui;
 
 use crate::app::VeludoPlayerApp;
 use crate::audio::dsp::SPECTRUM_BARS;
-use crate::libs::gtk4;
-use crate::models::{format_time, RepeatMode, Track};
+use xfce_ui::gtk4;
+use crate::models::{format_time, RepeatMode, ThemeMode, Track};
 
 use super::widgets::render_cover_card;
 use super::UiActions;
@@ -198,13 +198,36 @@ pub fn render_active_track(
             }
             let tech_line = format!("{} • Detalhes", tech_parts.join(" • "));
 
-            ui.heading(
-                egui::RichText::new(&track.title)
-                    .size(if compact_meta { 18.0 } else { 21.0 })
-                    .strong(),
-            );
-            ui.add_space(2.0);
-            ui.label(egui::RichText::new(&track.artist).size(14.5));
+            // Cabeçalho com título, artista e botão de tema no topo (à direita)
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.heading(
+                        egui::RichText::new(&track.title)
+                            .size(if compact_meta { 18.0 } else { 21.0 })
+                            .strong(),
+                    );
+                    ui.add_space(2.0);
+                    ui.label(egui::RichText::new(&track.artist).size(14.5));
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let theme_btn = if app.is_dark {
+                        "🌙 Escuro"
+                    } else {
+                        "☀ Claro"
+                    };
+                    if gtk4::gtk_button_flat(ui, theme_btn)
+                        .on_hover_text("Alternar tema claro / escuro")
+                        .clicked()
+                    {
+                        app.theme_mode = if app.theme_mode == ThemeMode::Light {
+                            ThemeMode::Dark
+                        } else {
+                            ThemeMode::Light
+                        };
+                        app.config_dirty = true;
+                    }
+                });
+            });
             if !compact_meta {
                 ui.add_space(2.0);
                 ui.weak(&track.album);
@@ -228,11 +251,13 @@ pub fn render_active_track(
                 }
 
                 if show_vis {
-                    ui.add_space(8.0);
-                    let vis_w = (hero_rect.width() - 56.0).clamp(180.0, 340.0);
-                    let vis_h = 22.0_f32;
-                    let (vis_rect, _) =
-                        ui.allocate_exact_size(egui::vec2(vis_w, vis_h), egui::Sense::hover());
+                    ui.add_space(10.0);
+                    let vis_w = (ui.available_width() - 20.0).clamp(200.0, 400.0);
+                    let vis_h = 24.0_f32;
+                    // Centraliza o espectro horizontalmente no espaço disponível
+                    ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                        let (vis_rect, _) =
+                            ui.allocate_exact_size(egui::vec2(vis_w, vis_h), egui::Sense::hover());
                     let bar_tint = if app.adaptive_tint {
                         app.cover_accent.unwrap_or(app.gtk_cfg.palette.accent_bg)
                     } else {
@@ -269,6 +294,7 @@ pub fn render_active_track(
                         );
                         p.rect_filled(fg_r, egui::CornerRadius::same(2), bar_fg);
                     }
+                    });
                 }
             }
         });
@@ -449,38 +475,54 @@ pub fn render_active_track(
 
         left_ui.add_space(3.0);
 
-        // Modos de repetição / aleatório
+        // Modos de repetição / aleatório à esquerda + atalhos de teclado à direita,
+        // com separador visual e espaçamento generoso para evitar aperto/truncamento.
         left_ui.horizontal(|ui| {
-            ui.spacing_mut().button_padding = egui::vec2(10.0, 5.0);
-            let repeat_resp = if app.repeat_mode != RepeatMode::Off {
-                gtk4::gtk_button_pill(ui, app.repeat_mode.label(), false)
-            } else {
-                gtk4::gtk_button_flat(ui, app.repeat_mode.label())
+            ui.spacing_mut().button_padding = egui::vec2(8.0, 5.0);
+            ui.spacing_mut().item_spacing.x = 10.0;
+
+            let repeat_lbl = match app.repeat_mode {
+                RepeatMode::Off { .. } => "🔁 Repetir",
+                RepeatMode::Playlist => "🔁 Lista",
+                RepeatMode::Track => "🔂 Faixa",
             };
-            if repeat_resp.clicked() {
+            let repeat_resp = if app.repeat_mode != RepeatMode::Off {
+                gtk4::gtk_button_pill(ui, repeat_lbl, false)
+            } else {
+                gtk4::gtk_button_flat(ui, repeat_lbl)
+            };
+            if repeat_resp.on_hover_text("Modo de repetição (Desligado / Lista / Faixa)").clicked() {
                 app.repeat_mode = app.repeat_mode.next();
                 app.config_dirty = true;
             }
 
             let shuffle_resp = if app.shuffle {
-                gtk4::gtk_button_pill(ui, "🔀 Aleatório", false)
+                gtk4::gtk_button_pill(ui, "🔀", false)
             } else {
-                gtk4::gtk_button_flat(ui, "🔀 Aleatório")
+                gtk4::gtk_button_flat(ui, "🔀")
             };
-            if shuffle_resp.clicked() {
+            if shuffle_resp.on_hover_text("Reprodução aleatória (Ativa/Desativa)").clicked() {
                 app.shuffle = !app.shuffle;
                 app.config_dirty = true;
             }
 
-            if left_col_w > 400.0 {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.small(
-                        egui::RichText::new("Esq/Dir: ±5s • Cima/Baixo: Volume")
-                            .color(ui.visuals().weak_text_color()),
-                    );
-                });
-            }
+            // Separador visual entre controlo de repetição/aleatório e atalhos
+            ui.add_space(12.0);
+            ui.separator();
+            ui.add_space(12.0);
+
+            // Atalhos de teclado alinhados à direita da coluna esquerda
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.small(
+                    egui::RichText::new("Atalhos: Espaço/S/P/N • Setas: ±5s/Vol")
+                        .color(ui.visuals().weak_text_color()),
+                );
+            });
         });
+
+        left_ui.add_space(2.0);
+        left_ui.separator();
+        left_ui.add_space(2.0);
     }
 
     // Coluna direita: Volume vertical alinhado ao centro
@@ -491,7 +533,7 @@ pub fn render_active_track(
                 .layout(egui::Layout::top_down(egui::Align::Center)),
         );
         vol_ui.shrink_clip_rect(vol_col_rect);
-        vol_ui.spacing_mut().item_spacing.y = 3.0;
+        vol_ui.spacing_mut().item_spacing.y = 6.0;
         vol_ui.spacing_mut().slider_width = 58.0;
 
         let vol_icon = if app.muted || app.volume <= 0.01 {
@@ -505,7 +547,7 @@ pub fn render_active_track(
             egui::vec2(vol_col_w, 24.0),
             egui::Layout::top_down(egui::Align::Center),
             |ui| {
-                ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
+                ui.spacing_mut().button_padding = egui::vec2(8.0, 4.0);
                 if gtk4::gtk_button_flat(ui, vol_icon)
                     .on_hover_text("Silenciar / Repor som (M)")
                     .clicked()
@@ -515,6 +557,8 @@ pub fn render_active_track(
                 }
             },
         );
+
+        vol_ui.add_space(4.0);
 
         vol_ui.allocate_ui_with_layout(
             egui::vec2(vol_col_w, 60.0),
@@ -539,15 +583,18 @@ pub fn render_active_track(
             },
         );
 
+        vol_ui.add_space(4.0);
+
         let vol_pct = if app.muted {
             "Mudo".to_string()
         } else {
             format!("{}%", (app.volume * 100.0).round() as u32)
         };
         vol_ui.allocate_ui_with_layout(
-            egui::vec2(vol_col_w, 16.0),
+            egui::vec2(vol_col_w, 18.0),
             egui::Layout::top_down(egui::Align::Center),
             |ui| {
+                ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
                 ui.small(vol_pct);
             },
         );
