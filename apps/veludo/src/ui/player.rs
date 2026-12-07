@@ -2,11 +2,11 @@ use eframe::egui;
 
 use crate::app::VeludoPlayerApp;
 use crate::audio::dsp::SPECTRUM_BARS;
+use crate::models::{RepeatMode, Track, format_time};
 use xfce_ui::gtk4;
-use crate::models::{format_time, RepeatMode, Track};
 
-use super::widgets::render_cover_card;
 use super::UiActions;
+use super::widgets::render_cover_card;
 
 pub fn render_adaptive_tint(ui: &mut egui::Ui, app: &VeludoPlayerApp) {
     let accent = if app.adaptive_tint {
@@ -105,10 +105,7 @@ pub fn render_active_track(
             content_box.left() + outer_pad,
             (dock_bottom - dock_height).max(content_box.top() + 80.0),
         ),
-        egui::pos2(
-            content_box.right() - outer_pad,
-            dock_bottom,
-        ),
+        egui::pos2(content_box.right() - outer_pad, dock_bottom),
     );
     let hero_rect = egui::Rect::from_min_max(
         content_box.min,
@@ -201,26 +198,37 @@ pub fn render_active_track(
             }
             let tech_line = format!("{} • Detalhes", tech_parts.join(" • "));
 
-            // Cabeçalho: título e artista centrados (sem botão de tema aqui — o tema fica na header bar).
+            // Cabeçalho: título e artista centrados. Título/artista/álbum são
+            // truncados com reticências para nunca invadir a borda nem sobrepor
+            // o conteúdo vizinho em janelas estreitas.
             ui.vertical_centered(|ui| {
-                ui.label(
-                    egui::RichText::new(&track.title)
-                        .size(if compact_meta { 17.0 } else { 20.0 })
-                        .strong(),
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(&track.title)
+                            .size(if compact_meta { 17.0 } else { 20.0 })
+                            .strong(),
+                    )
+                    .truncate(),
                 );
-                ui.add_space(2.0);
-                ui.label(egui::RichText::new(&track.artist).size(14.0));
+                ui.add_space(4.0);
+                ui.add(egui::Label::new(egui::RichText::new(&track.artist).size(14.0)).truncate());
             });
             if !compact_meta {
-                ui.add_space(2.0);
-                ui.weak(&track.album);
-                ui.add_space(3.0);
+                ui.add_space(4.0);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(&track.album).color(ui.visuals().weak_text_color()),
+                    )
+                    .truncate(),
+                );
+                ui.add_space(5.0);
                 let tech_resp = ui.add(
                     egui::Label::new(
                         egui::RichText::new(tech_line)
                             .small()
                             .color(ui.visuals().weak_text_color()),
                     )
+                    .truncate()
                     .sense(egui::Sense::click()),
                 );
                 if tech_resp.hovered() {
@@ -234,49 +242,49 @@ pub fn render_active_track(
                 }
 
                 if show_vis {
-                    ui.add_space(10.0);
+                    ui.add_space(12.0);
                     let vis_w = (ui.available_width() - 20.0).clamp(200.0, 400.0);
                     let vis_h = 24.0_f32;
                     // Centraliza o espectro horizontalmente no espaço disponível
                     ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
                         let (vis_rect, _) =
                             ui.allocate_exact_size(egui::vec2(vis_w, vis_h), egui::Sense::hover());
-                    let bar_tint = if app.adaptive_tint {
-                        app.cover_accent.unwrap_or(app.gtk_cfg.palette.accent_bg)
-                    } else {
-                        app.gtk_cfg.palette.accent_bg
-                    };
-                    let track_bg = egui::Color32::from_rgba_unmultiplied(
-                        bar_tint.r(),
-                        bar_tint.g(),
-                        bar_tint.b(),
-                        if app.is_dark { 28 } else { 24 },
-                    );
-                    let bar_fg = egui::Color32::from_rgba_unmultiplied(
-                        bar_tint.r(),
-                        bar_tint.g(),
-                        bar_tint.b(),
-                        if app.is_dark { 210 } else { 195 },
-                    );
-                    let gap = 3.0_f32;
-                    let bar_w =
-                        ((vis_w - gap * (SPECTRUM_BARS - 1) as f32) / SPECTRUM_BARS as f32)
+                        let bar_tint = if app.adaptive_tint {
+                            app.cover_accent.unwrap_or(app.gtk_cfg.palette.accent_bg)
+                        } else {
+                            app.gtk_cfg.palette.accent_bg
+                        };
+                        let track_bg = egui::Color32::from_rgba_unmultiplied(
+                            bar_tint.r(),
+                            bar_tint.g(),
+                            bar_tint.b(),
+                            if app.is_dark { 28 } else { 24 },
+                        );
+                        let bar_fg = egui::Color32::from_rgba_unmultiplied(
+                            bar_tint.r(),
+                            bar_tint.g(),
+                            bar_tint.b(),
+                            if app.is_dark { 210 } else { 195 },
+                        );
+                        let gap = 3.0_f32;
+                        let bar_w = ((vis_w - gap * (SPECTRUM_BARS - 1) as f32)
+                            / SPECTRUM_BARS as f32)
                             .max(3.0);
-                    let p = ui.painter();
-                    for (i, &lvl) in app.vis_bars.iter().enumerate() {
-                        let x0 = vis_rect.left() + i as f32 * (bar_w + gap);
-                        let bg_r = egui::Rect::from_min_max(
-                            egui::pos2(x0, vis_rect.bottom() - 3.0),
-                            egui::pos2(x0 + bar_w, vis_rect.bottom()),
-                        );
-                        p.rect_filled(bg_r, egui::CornerRadius::same(2), track_bg);
-                        let h = (lvl * vis_h).clamp(3.0, vis_h);
-                        let fg_r = egui::Rect::from_min_max(
-                            egui::pos2(x0, vis_rect.bottom() - h),
-                            egui::pos2(x0 + bar_w, vis_rect.bottom()),
-                        );
-                        p.rect_filled(fg_r, egui::CornerRadius::same(2), bar_fg);
-                    }
+                        let p = ui.painter();
+                        for (i, &lvl) in app.vis_bars.iter().enumerate() {
+                            let x0 = vis_rect.left() + i as f32 * (bar_w + gap);
+                            let bg_r = egui::Rect::from_min_max(
+                                egui::pos2(x0, vis_rect.bottom() - 3.0),
+                                egui::pos2(x0 + bar_w, vis_rect.bottom()),
+                            );
+                            p.rect_filled(bg_r, egui::CornerRadius::same(2), track_bg);
+                            let h = (lvl * vis_h).clamp(3.0, vis_h);
+                            let fg_r = egui::Rect::from_min_max(
+                                egui::pos2(x0, vis_rect.bottom() - h),
+                                egui::pos2(x0 + bar_w, vis_rect.bottom()),
+                            );
+                            p.rect_filled(fg_r, egui::CornerRadius::same(2), bar_fg);
+                        }
                     });
                 }
             }
@@ -315,7 +323,10 @@ pub fn render_active_track(
     let left_col_w = (dock_inner_rect.width() - vol_col_w - sep_col_w).max(180.0);
     let left_col_rect = egui::Rect::from_min_max(
         dock_inner_rect.min,
-        egui::pos2(dock_inner_rect.left() + left_col_w, dock_inner_rect.bottom()),
+        egui::pos2(
+            dock_inner_rect.left() + left_col_w,
+            dock_inner_rect.bottom(),
+        ),
     );
     let sep_x = left_col_rect.right() + sep_col_w * 0.5;
     ui.painter().line_segment(
@@ -420,11 +431,7 @@ pub fn render_active_track(
                     actions.seek_secs = Some(target);
                 }
 
-                let play_icon = if is_playing {
-                    "⏸ Pausa"
-                } else {
-                    "▶ Tocar"
-                };
+                let play_icon = if is_playing { "⏸ Pausa" } else { "▶ Tocar" };
                 if gtk4::gtk_button_pill(ui, play_icon, true).clicked() {
                     actions.toggle_play = true;
                 }
@@ -437,11 +444,7 @@ pub fn render_active_track(
                     if total > 0.5 && playback_elapsed + 10.0 >= total - 0.25 {
                         actions.next = true;
                     } else {
-                        let max_dur = if total > 0.5 {
-                            total - 0.25
-                        } else {
-                            f64::MAX
-                        };
+                        let max_dur = if total > 0.5 { total - 0.25 } else { f64::MAX };
                         let target = (playback_elapsed + 10.0).min(max_dur);
                         actions.seek_secs = Some(target);
                     }
@@ -475,7 +478,10 @@ pub fn render_active_track(
             } else {
                 gtk4::gtk_button_flat(ui, repeat_lbl)
             };
-            if repeat_resp.on_hover_text("Modo de repetição (Desligado / Lista / Faixa)").clicked() {
+            if repeat_resp
+                .on_hover_text("Modo de repetição (Desligado / Lista / Faixa)")
+                .clicked()
+            {
                 app.repeat_mode = app.repeat_mode.next();
                 app.config_dirty = true;
             }
@@ -485,7 +491,10 @@ pub fn render_active_track(
             } else {
                 gtk4::gtk_button_flat(ui, "🔀")
             };
-            if shuffle_resp.on_hover_text("Reprodução aleatória (Ativa/Desativa)").clicked() {
+            if shuffle_resp
+                .on_hover_text("Reprodução aleatória (Ativa/Desativa)")
+                .clicked()
+            {
                 app.shuffle = !app.shuffle;
                 app.config_dirty = true;
             }
