@@ -3,7 +3,7 @@ use eframe::egui;
 use crate::app::VeludoPlayerApp;
 use crate::audio::dsp::SPECTRUM_BARS;
 use xfce_ui::gtk4;
-use crate::models::{format_time, RepeatMode, ThemeMode, Track};
+use crate::models::{format_time, RepeatMode, Track};
 
 use super::widgets::render_cover_card;
 use super::UiActions;
@@ -86,10 +86,11 @@ pub fn render_active_track(
     actions: &mut UiActions,
 ) {
     let avail_rect = ui.available_rect_before_wrap();
-    let dock_height = 144.0_f32;
-    let outer_pad = 14.0_f32;
-    let visible_h =
-        (ui.clip_rect().bottom() - avail_rect.top() - 2.0).max(dock_height + 120.0);
+    // Altura da barra inferior responsiva: espaço suficiente para controlos + volume sem cortes.
+    let avail_h = (ui.clip_rect().bottom() - avail_rect.top() - 2.0).max(320.0);
+    let dock_height = (avail_h * 0.32).clamp(152.0, 172.0);
+    let outer_pad = 12.0_f32;
+    let visible_h = avail_h.max(dock_height + 100.0);
     let visible_w = (ui.clip_rect().right() - avail_rect.left() - 2.0)
         .min(avail_rect.width())
         .max(320.0);
@@ -97,14 +98,16 @@ pub fn render_active_track(
     let (content_box, _) =
         ui.allocate_exact_size(egui::vec2(visible_w, visible_h), egui::Sense::hover());
 
+    // dock_rect nunca encosta ao limite inferior: reserva padding de 8 px.
+    let dock_bottom = content_box.bottom() - outer_pad;
     let dock_rect = egui::Rect::from_min_max(
         egui::pos2(
             content_box.left() + outer_pad,
-            (content_box.bottom() - outer_pad - dock_height).max(content_box.top() + 80.0),
+            (dock_bottom - dock_height).max(content_box.top() + 80.0),
         ),
         egui::pos2(
             content_box.right() - outer_pad,
-            content_box.bottom() - outer_pad,
+            dock_bottom,
         ),
     );
     let hero_rect = egui::Rect::from_min_max(
@@ -198,35 +201,15 @@ pub fn render_active_track(
             }
             let tech_line = format!("{} • Detalhes", tech_parts.join(" • "));
 
-            // Cabeçalho com título, artista e botão de tema no topo (à direita)
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.heading(
-                        egui::RichText::new(&track.title)
-                            .size(if compact_meta { 18.0 } else { 21.0 })
-                            .strong(),
-                    );
-                    ui.add_space(2.0);
-                    ui.label(egui::RichText::new(&track.artist).size(14.5));
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let theme_btn = if app.is_dark {
-                        "🌙 Escuro"
-                    } else {
-                        "☀ Claro"
-                    };
-                    if gtk4::gtk_button_flat(ui, theme_btn)
-                        .on_hover_text("Alternar tema claro / escuro")
-                        .clicked()
-                    {
-                        app.theme_mode = if app.theme_mode == ThemeMode::Light {
-                            ThemeMode::Dark
-                        } else {
-                            ThemeMode::Light
-                        };
-                        app.config_dirty = true;
-                    }
-                });
+            // Cabeçalho: título e artista centrados (sem botão de tema aqui — o tema fica na header bar).
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    egui::RichText::new(&track.title)
+                        .size(if compact_meta { 17.0 } else { 20.0 })
+                        .strong(),
+                );
+                ui.add_space(2.0);
+                ui.label(egui::RichText::new(&track.artist).size(14.0));
             });
             if !compact_meta {
                 ui.add_space(2.0);
@@ -326,10 +309,10 @@ pub fn render_active_track(
         egui::StrokeKind::Inside,
     );
 
-    let dock_inner_rect = dock_rect.shrink2(egui::vec2(16.0, 10.0));
-    let vol_col_w = 64.0_f32;
-    let sep_col_w = 24.0_f32;
-    let left_col_w = (dock_inner_rect.width() - vol_col_w - sep_col_w).max(160.0);
+    let dock_inner_rect = dock_rect.shrink2(egui::vec2(14.0, 12.0));
+    let vol_col_w = 72.0_f32;
+    let sep_col_w = 20.0_f32;
+    let left_col_w = (dock_inner_rect.width() - vol_col_w - sep_col_w).max(180.0);
     let left_col_rect = egui::Rect::from_min_max(
         dock_inner_rect.min,
         egui::pos2(dock_inner_rect.left() + left_col_w, dock_inner_rect.bottom()),
@@ -355,7 +338,7 @@ pub fn render_active_track(
                 .layout(egui::Layout::top_down(egui::Align::LEFT)),
         );
         left_ui.shrink_clip_rect(left_col_rect);
-        left_ui.spacing_mut().item_spacing.y = 3.0;
+        left_ui.spacing_mut().item_spacing.y = 2.0;
 
         let bar_rect = left_ui
             .scope(|ui| {
@@ -408,9 +391,9 @@ pub fn render_active_track(
             });
         });
 
-        left_ui.add_space(3.0);
+        left_ui.add_space(2.0);
         left_ui.separator();
-        left_ui.add_space(3.0);
+        left_ui.add_space(2.0);
 
         // Comandos principais de transporte centrados na coluna esquerda
         let transport_w_id = left_ui.id().with("veludo_transport_w");
@@ -418,14 +401,15 @@ pub fn render_active_track(
             .ctx()
             .data(|d| d.get_temp::<f32>(transport_w_id))
             .unwrap_or(300.0);
-        let lead_space = ((left_col_w - measured_w) * 0.5).max(0.0);
+        let lead_space = ((left_col_w - measured_w) * 0.5).clamp(0.0, 80.0);
         left_ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             if lead_space > 0.0 {
                 ui.add_space(lead_space);
             }
-            let row_inner = ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 5.0;
+            let row_inner = ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.spacing_mut().item_spacing.y = 4.0;
                 ui.spacing_mut().button_padding = egui::vec2(8.0, 5.0);
                 if gtk4::gtk_button_flat(ui, "⏮").clicked() {
                     actions.prev = true;
@@ -473,13 +457,13 @@ pub fn render_active_track(
             });
         });
 
-        left_ui.add_space(3.0);
+        left_ui.add_space(2.0);
 
-        // Modos de repetição / aleatório à esquerda + atalhos de teclado à direita,
-        // com separador visual e espaçamento generoso para evitar aperto/truncamento.
-        left_ui.horizontal(|ui| {
+        // Modos de repetição / aleatório + atalhos (quebra para linha seguinte se faltar espaço).
+        left_ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().button_padding = egui::vec2(8.0, 5.0);
             ui.spacing_mut().item_spacing.x = 10.0;
+            ui.spacing_mut().item_spacing.y = 4.0;
 
             let repeat_lbl = match app.repeat_mode {
                 RepeatMode::Off { .. } => "🔁 Repetir",
@@ -506,23 +490,16 @@ pub fn render_active_track(
                 app.config_dirty = true;
             }
 
-            // Separador visual entre controlo de repetição/aleatório e atalhos
-            ui.add_space(12.0);
-            ui.separator();
-            ui.add_space(12.0);
-
-            // Atalhos de teclado alinhados à direita da coluna esquerda
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.small(
-                    egui::RichText::new("Atalhos: Espaço/S/P/N • Setas: ±5s/Vol")
-                        .color(ui.visuals().weak_text_color()),
-                );
-            });
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new("Atalhos: Espaço/S/P/N • Setas: ±5s/Vol")
+                    .small()
+                    .color(ui.visuals().weak_text_color()),
+            );
         });
 
-        left_ui.add_space(2.0);
-        left_ui.separator();
-        left_ui.add_space(2.0);
+        // Padding inferior para que nada fique cortado pela margem da janela.
+        left_ui.add_space(4.0);
     }
 
     // Coluna direita: Volume vertical alinhado ao centro
@@ -533,8 +510,8 @@ pub fn render_active_track(
                 .layout(egui::Layout::top_down(egui::Align::Center)),
         );
         vol_ui.shrink_clip_rect(vol_col_rect);
-        vol_ui.spacing_mut().item_spacing.y = 6.0;
-        vol_ui.spacing_mut().slider_width = 58.0;
+        vol_ui.spacing_mut().item_spacing.y = 4.0;
+        vol_ui.spacing_mut().slider_width = 56.0;
 
         let vol_icon = if app.muted || app.volume <= 0.01 {
             "🔇"
@@ -560,15 +537,17 @@ pub fn render_active_track(
 
         vol_ui.add_space(4.0);
 
+        // Altura do slider calculada para nunca empurrar a % para fora do dock.
+        let slider_h = (dock_rect.height() - 96.0).clamp(44.0, 72.0);
         vol_ui.allocate_ui_with_layout(
-            egui::vec2(vol_col_w, 60.0),
+            egui::vec2(vol_col_w, slider_h),
             egui::Layout::top_down(egui::Align::Center),
             |ui| {
                 let vol_slider = egui::Slider::new(&mut app.volume, 0.0..=1.0)
                     .vertical()
                     .show_value(false);
                 let vol_resp = ui
-                    .add(vol_slider)
+                    .add_sized([36.0, slider_h - 4.0], vol_slider)
                     .on_hover_text("Volume vertical (Setas Cima / Baixo)");
                 if vol_resp.changed() {
                     app.sleep_pre_fade_vol = None;
@@ -583,7 +562,7 @@ pub fn render_active_track(
             },
         );
 
-        vol_ui.add_space(4.0);
+        vol_ui.add_space(2.0);
 
         let vol_pct = if app.muted {
             "Mudo".to_string()
@@ -598,5 +577,7 @@ pub fn render_active_track(
                 ui.small(vol_pct);
             },
         );
+        // Padding inferior calculado para manter a % sempre dentro do dock.
+        vol_ui.add_space(4.0);
     }
 }
