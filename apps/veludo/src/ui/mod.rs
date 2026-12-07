@@ -4,7 +4,7 @@ pub mod sidebar;
 pub mod tools;
 pub mod widgets;
 
-use crate::models::{PathTarget, ThemeMode};
+use crate::models::{ConverterPrefsTab, PathTarget, ThemeMode};
 
 #[derive(Default)]
 pub struct UiActions {
@@ -20,6 +20,9 @@ pub struct UiActions {
     pub tool_pick_folder: Option<bool>,
     pub preview_convert: bool,
     pub start_convert: bool,
+    pub open_conv_prefs: Option<ConverterPrefsTab>,
+    pub apply_conv_prefs: bool,
+    pub cancel_conv_prefs: bool,
     pub preview_organize: bool,
     pub start_organize: bool,
     pub cancel_tool: bool,

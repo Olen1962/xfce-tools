@@ -135,48 +135,64 @@ impl ToolSection {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ConverterStep {
-    FilesAndDest,
-    FormatAndQuality,
-    OrganizeAndCover,
-    ReviewAndRun,
-    Done,
+/// Abas de preferências do Conversor de Áudio (cada uma abre em sub-janela
+/// com OK/Cancelar sobre uma cópia temporária).
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum ConverterPrefsTab {
+    #[default]
+    Destination,
+    Format,
+    Folders,
 }
 
-impl ConverterStep {
-    pub const ALL: [Self; 5] = [
-        Self::FilesAndDest,
-        Self::FormatAndQuality,
-        Self::OrganizeAndCover,
-        Self::ReviewAndRun,
-        Self::Done,
-    ];
-
-    pub fn index(self) -> usize {
-        match self {
-            Self::FilesAndDest => 0,
-            Self::FormatAndQuality => 1,
-            Self::OrganizeAndCover => 2,
-            Self::ReviewAndRun => 3,
-            Self::Done => 4,
-        }
-    }
-
+impl ConverterPrefsTab {
     pub fn label(self) -> &'static str {
         match self {
-            Self::FilesAndDest => "1. Origem",
-            Self::FormatAndQuality => "2. Formato",
-            Self::OrganizeAndCover => "3. Pastas e Capa",
-            Self::ReviewAndRun => "4. Converter",
-            Self::Done => "5. Resultado",
+            Self::Destination => "Destino e conflitos",
+            Self::Format => "Formato e qualidade",
+            Self::Folders => "Pastas, etiquetas e capa",
         }
     }
+
+    pub fn tooltip(self) -> &'static str {
+        match self {
+            Self::Destination => {
+                "Pasta de destino, sobrescrever ficheiros e mesma pasta do original"
+            }
+            Self::Format => "Formato de saída, bitrate/qualidade e compressão FLAC",
+            Self::Folders => "Organização por metadados, preservar etiquetas, anexar/copiar capa",
+        }
+    }
+}
+
+/// Cópia temporária das preferências do conversor usada nas sub-janelas
+/// de preferências (OK aplica, Cancelar descarta).
+#[derive(Clone, Default)]
+pub struct ConverterPrefs {
+    pub same_folder: bool,
+    pub output_dir: String,
+    pub format: String, // serialização do ConvertFormat (ext/label)
+    pub bitrate_kbps: u32,
+    pub flac_level: u8,
+    pub overwrite: bool,
+    pub organize: bool,
+    pub template: String,
+    pub preserve_metadata: bool,
+    pub embed_cover: bool,
+    pub copy_cover: bool,
+    pub cover_path: String,
 }
 
 pub enum AudioCommand {
-    LoadAndPlay { path: PathBuf, generation: u64 },
-    LoadAndSeek { path: PathBuf, generation: u64, target_secs: f64 },
+    LoadAndPlay {
+        path: PathBuf,
+        generation: u64,
+    },
+    LoadAndSeek {
+        path: PathBuf,
+        generation: u64,
+        target_secs: f64,
+    },
     Play,
     Pause,
     Stop,
@@ -224,6 +240,7 @@ pub enum ToolEvent {
     Progress {
         done: usize,
         total: usize,
+        current_index: usize,
         current_label: String,
     },
     Finished {

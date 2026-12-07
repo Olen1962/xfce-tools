@@ -6,7 +6,7 @@ use lofty::picture::PictureType;
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey};
 
-use crate::models::{Track, SUPPORTED_EXTENSIONS};
+use crate::models::{SUPPORTED_EXTENSIONS, Track};
 
 pub fn is_supported_audio_file(path: &Path) -> bool {
     path.extension()

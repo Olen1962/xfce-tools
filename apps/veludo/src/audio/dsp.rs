@@ -81,7 +81,10 @@ pub fn serialize_eq_presets_ini(presets: &[EqPreset]) -> String {
         out.push_str(&format!("[{safe_id}]\n"));
         out.push_str(&format!("name = {safe_name}\n"));
         if preset.preamp_db.abs() >= 0.05 {
-            out.push_str(&format!("preamp = {:.1}\n", preset.preamp_db.clamp(-6.0, 6.0)));
+            out.push_str(&format!(
+                "preamp = {:.1}\n",
+                preset.preamp_db.clamp(-6.0, 6.0)
+            ));
         }
         out.push_str(&format!("bands = {bands_str}\n\n"));
     }

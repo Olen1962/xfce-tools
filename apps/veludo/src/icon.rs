@@ -107,7 +107,10 @@ pub fn build_window_icon() -> Arc<egui::IconData> {
             // Sombra inferior subtil (Adwaita HIG)
             let shadow_d = sd_rounded_box(px - 64.0, py - 67.0, 54.0, 53.0, 26.0);
             let shadow_a = smooth_coverage(shadow_d, 1.8) * 0.52;
-            blend_over(&mut acc, [18.0 / 255.0, 11.0 / 255.0, 34.0 / 255.0, shadow_a]);
+            blend_over(
+                &mut acc,
+                [18.0 / 255.0, 11.0 / 255.0, 34.0 / 255.0, shadow_a],
+            );
 
             // Cartão principal cor de veludo
             let card_d = sd_rounded_box(px - 64.0, py - 63.0, 54.0, 53.0, 26.0);
@@ -129,7 +132,10 @@ pub fn build_window_icon() -> Arc<egui::IconData> {
                 bg[1] = bg[1] * (1.0 - glow) + 123.0 * glow;
                 bg[2] = bg[2] * (1.0 - glow) + 191.0 * glow;
 
-                blend_over(&mut acc, [bg[0] / 255.0, bg[1] / 255.0, bg[2] / 255.0, card_a]);
+                blend_over(
+                    &mut acc,
+                    [bg[0] / 255.0, bg[1] / 255.0, bg[2] / 255.0, card_a],
+                );
 
                 // Borda interior subtil
                 let border_d = (card_d + 0.9).abs() - 0.75;
@@ -233,14 +239,10 @@ fn push_cubic(
     for i in start..=steps {
         let t = i as f32 / steps as f32;
         let u = 1.0 - t;
-        let x = u * u * u * p0.0
-            + 3.0 * u * u * t * p1.0
-            + 3.0 * u * t * t * p2.0
-            + t * t * t * p3.0;
-        let y = u * u * u * p0.1
-            + 3.0 * u * u * t * p1.1
-            + 3.0 * u * t * t * p2.1
-            + t * t * t * p3.1;
+        let x =
+            u * u * u * p0.0 + 3.0 * u * u * t * p1.0 + 3.0 * u * t * t * p2.0 + t * t * t * p3.0;
+        let y =
+            u * u * u * p0.1 + 3.0 * u * u * t * p1.1 + 3.0 * u * t * t * p2.1 + t * t * t * p3.1;
         out.push((x, y));
     }
 }

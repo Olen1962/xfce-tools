@@ -141,14 +141,35 @@ pub fn detect_system_dark_mode(try_gsettings: bool) -> (Option<bool>, bool) {
 pub fn install_system_fallback_fonts(ctx: &egui::Context) {
     let candidates: &[(&str, &str)] = &[
         ("sys_dejavu", "/usr/local/share/fonts/dejavu/DejaVuSans.ttf"),
-        ("sys_dejavu_linux", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        (
+            "sys_dejavu_linux",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        ),
         ("sys_dejavu_arch", "/usr/share/fonts/TTF/DejaVuSans.ttf"),
-        ("sys_noto_sym", "/usr/local/share/fonts/noto/NotoSansSymbols-Regular.ttf"),
-        ("sys_noto_sym2", "/usr/local/share/fonts/noto/NotoSansSymbols2-Regular.ttf"),
-        ("sys_noto_sym_linux", "/usr/share/fonts/truetype/noto/NotoSansSymbols-Regular.ttf"),
-        ("sys_noto_sym2_linux", "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf"),
-        ("sys_noto_sans", "/usr/local/share/fonts/noto/NotoSans-Regular.ttf"),
-        ("sys_liberation", "/usr/local/share/fonts/liberation-fonts-ttf/LiberationSans-Regular.ttf"),
+        (
+            "sys_noto_sym",
+            "/usr/local/share/fonts/noto/NotoSansSymbols-Regular.ttf",
+        ),
+        (
+            "sys_noto_sym2",
+            "/usr/local/share/fonts/noto/NotoSansSymbols2-Regular.ttf",
+        ),
+        (
+            "sys_noto_sym_linux",
+            "/usr/share/fonts/truetype/noto/NotoSansSymbols-Regular.ttf",
+        ),
+        (
+            "sys_noto_sym2_linux",
+            "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
+        ),
+        (
+            "sys_noto_sans",
+            "/usr/local/share/fonts/noto/NotoSans-Regular.ttf",
+        ),
+        (
+            "sys_liberation",
+            "/usr/local/share/fonts/liberation-fonts-ttf/LiberationSans-Regular.ttf",
+        ),
         ("sys_mac_sym", "/System/Library/Fonts/Apple Symbols.ttf"),
         ("sys_win_sym", "C:\\Windows\\Fonts\\seguisym.ttf"),
     ];

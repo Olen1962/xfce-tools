@@ -51,6 +51,16 @@ impl ConvertFormat {
         }
     }
 
+    pub fn from_label(label: &str) -> Option<Self> {
+        let low = label.trim().to_ascii_lowercase();
+        for &fmt in &Self::ALL {
+            if fmt.label().to_ascii_lowercase() == low || fmt.ext() == low.trim() {
+                return Some(fmt);
+            }
+        }
+        None
+    }
+
     pub fn is_lossy(self) -> bool {
         matches!(self, Self::Opus | Self::Mp3 | Self::OggVorbis | Self::Aac)
     }
@@ -77,7 +87,10 @@ pub enum OrganizeMode {
 pub const ORGANIZE_TEMPLATES: &[(&str, &str)] = &[
     ("Álbum / N.º - Título", "{album}/{track} - {title}"),
     ("Álbum / Ficheiro original", "{album}/{file}"),
-    ("Artista / Álbum / N.º - Título", "{artist}/{album}/{track} - {title}"),
+    (
+        "Artista / Álbum / N.º - Título",
+        "{artist}/{album}/{track} - {title}",
+    ),
     (
         "Artista / Ano - Álbum / N.º - Título",
         "{artist}/{year} - {album}/{track} - {title}",
@@ -318,8 +331,18 @@ pub fn convert_file_with_ffmpeg(
 
     if preserve_metadata {
         cmd.args(["-map_metadata", "0"]);
-        if matches!(format, ConvertFormat::Flac | ConvertFormat::Mp3 | ConvertFormat::Aac) {
-            cmd.args(["-map", "0:v:0?", "-c:v", "copy", "-disposition:v:0", "attached_pic"]);
+        if matches!(
+            format,
+            ConvertFormat::Flac | ConvertFormat::Mp3 | ConvertFormat::Aac
+        ) {
+            cmd.args([
+                "-map",
+                "0:v:0?",
+                "-c:v",
+                "copy",
+                "-disposition:v:0",
+                "attached_pic",
+            ]);
         }
     } else {
         cmd.args(["-map_metadata", "-1", "-vn"]);
@@ -362,7 +385,10 @@ pub fn convert_file_with_ffmpeg(
             .and_then(|s| s.to_str())
             .unwrap_or("ficheiro");
         if stderr.is_empty() {
-            Err(format!("Falha ao converter '{name}' (código {:?}).", output.status.code()))
+            Err(format!(
+                "Falha ao converter '{name}' (código {:?}).",
+                output.status.code()
+            ))
         } else {
             Err(format!("'{name}': {stderr}"))
         }
@@ -387,7 +413,10 @@ pub fn find_cover_image_in_folder(audio_path: &Path) -> Option<PathBuf> {
             .and_then(|e| e.to_str())
             .map(|e| e.to_ascii_lowercase())
             .unwrap_or_default();
-        if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp" | "bmp" | "gif") {
+        if !matches!(
+            ext.as_str(),
+            "jpg" | "jpeg" | "png" | "webp" | "bmp" | "gif"
+        ) {
             continue;
         }
         let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
@@ -578,7 +607,8 @@ pub fn build_organized_destination_with_ext(
             .replace("{year}", &year)
             .replace("{genre}", &genre)
             .replace("{track}", &track_no);
-        let clean = sanitize_path_component(&replaced, if idx == last_idx { &title } else { "Pasta" });
+        let clean =
+            sanitize_path_component(&replaced, if idx == last_idx { &title } else { "Pasta" });
         if idx == last_idx {
             rel.push(format!("{clean}.{ext}"));
         } else {

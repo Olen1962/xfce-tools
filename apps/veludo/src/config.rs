@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::audio::dsp::{
-    default_eq_presets, normalize_preset_id, parse_eq_bands_csv, parse_eq_presets_ini,
-    serialize_eq_presets_ini, EqPreset, DEFAULT_EQ_PRESETS_INI, EQ_BAND_COUNT,
+    DEFAULT_EQ_PRESETS_INI, EQ_BAND_COUNT, EqPreset, default_eq_presets, normalize_preset_id,
+    parse_eq_bands_csv, parse_eq_presets_ini, serialize_eq_presets_ini,
 };
 use crate::library::is_supported_audio_file;
 use crate::models::{RepeatMode, ThemeMode, Track};
@@ -38,6 +38,16 @@ pub struct PersistedConfig {
     pub default_music_dir: Option<String>,
     pub conv_organize: bool,
     pub conv_template: String,
+    pub conv_same_folder: bool,
+    pub conv_output_dir: String,
+    pub conv_format: String,
+    pub conv_bitrate_kbps: u32,
+    pub conv_flac_level: u8,
+    pub conv_overwrite: bool,
+    pub conv_preserve_metadata: bool,
+    pub conv_embed_cover: bool,
+    pub conv_copy_cover: bool,
+    pub conv_cover_path: String,
     pub org_template: String,
     pub custom_org_templates: Vec<(String, String)>,
 }
@@ -72,6 +82,16 @@ impl Default for PersistedConfig {
             default_music_dir: None,
             conv_organize: true,
             conv_template: "{album}/{track} - {title}".to_string(),
+            conv_same_folder: false,
+            conv_output_dir: String::new(),
+            conv_format: "opus".to_string(),
+            conv_bitrate_kbps: 192,
+            conv_flac_level: 5,
+            conv_overwrite: false,
+            conv_preserve_metadata: true,
+            conv_embed_cover: true,
+            conv_copy_cover: true,
+            conv_cover_path: String::new(),
             org_template: "{artist}/{album}/{track} - {title}".to_string(),
             custom_org_templates: Vec::new(),
         }
@@ -147,7 +167,10 @@ fn unquote_toml_string(raw: &str) -> String {
     if let Some(inner) = trimmed.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
         return inner.replace("\\\"", "\"").replace("\\\\", "\\");
     }
-    if let Some(inner) = trimmed.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
+    if let Some(inner) = trimmed
+        .strip_prefix('\'')
+        .and_then(|s| s.strip_suffix('\''))
+    {
         return inner.to_string();
     }
     trimmed.to_string()
@@ -174,8 +197,8 @@ pub fn read_location_pointer() -> Option<PathBuf> {
 }
 
 pub fn write_location_pointer(custom_dir: Option<&Path>) -> Result<(), String> {
-    let pointer = location_pointer_path()
-        .ok_or_else(|| "Pasta base XDG indisponível.".to_string())?;
+    let pointer =
+        location_pointer_path().ok_or_else(|| "Pasta base XDG indisponível.".to_string())?;
     match custom_dir {
         Some(dir) => {
             if let Some(parent) = pointer.parent() {
@@ -255,8 +278,7 @@ pub fn migrate_config_files(from_dir: &Path, to_dir: &Path) -> Result<usize, Str
         let src = from_dir.join(filename);
         let dst = to_dir.join(filename);
         if src.is_file() && !dst.exists() {
-            std::fs::copy(&src, &dst)
-                .map_err(|e| format!("Erro ao copiar {filename}: {e}"))?;
+            std::fs::copy(&src, &dst).map_err(|e| format!("Erro ao copiar {filename}: {e}"))?;
             copied += 1;
         }
     }
@@ -325,9 +347,8 @@ pub fn default_music_dir_path() -> Option<PathBuf> {
                         if !val.trim().is_empty() {
                             if let Some(ref h) = home {
                                 let h_str = h.to_string_lossy();
-                                let expanded = val
-                                    .replace("${HOME}", &h_str)
-                                    .replace("$HOME", &h_str);
+                                let expanded =
+                                    val.replace("${HOME}", &h_str).replace("$HOME", &h_str);
                                 return Some(expand_tilde(&expanded));
                             }
                             return Some(expand_tilde(&val));
@@ -409,8 +430,7 @@ pub fn save_eq_presets(custom: Option<&str>, presets: &[EqPreset]) -> Result<(),
             .map_err(|e| format!("Erro ao criar pasta de presets: {e}"))?;
     }
     let content = serialize_eq_presets_ini(presets);
-    std::fs::write(&path, content)
-        .map_err(|e| format!("Erro ao gravar {}: {e}", path.display()))
+    std::fs::write(&path, content).map_err(|e| format!("Erro ao gravar {}: {e}", path.display()))
 }
 
 pub fn reset_eq_presets_to_defaults(custom: Option<&str>) -> Result<Vec<EqPreset>, String> {
@@ -584,6 +604,46 @@ pub fn load_config() -> PersistedConfig {
             "conv_organize" => {
                 cfg.conv_organize = val.eq_ignore_ascii_case("true") || val == "1";
             }
+            "conv_same_folder" => {
+                cfg.conv_same_folder = val.eq_ignore_ascii_case("true") || val == "1";
+            }
+            "conv_output_dir" => {
+                if !val.is_empty() {
+                    cfg.conv_output_dir = val.to_string();
+                }
+            }
+            "conv_format" => {
+                if !val.is_empty() {
+                    cfg.conv_format = val.to_string();
+                }
+            }
+            "conv_bitrate_kbps" => {
+                if let Ok(n) = val.parse::<u32>() {
+                    cfg.conv_bitrate_kbps = n;
+                }
+            }
+            "conv_flac_level" => {
+                if let Ok(n) = val.parse::<u8>() {
+                    cfg.conv_flac_level = n.clamp(0, 8);
+                }
+            }
+            "conv_overwrite" => {
+                cfg.conv_overwrite = val.eq_ignore_ascii_case("true") || val == "1";
+            }
+            "conv_preserve_metadata" => {
+                cfg.conv_preserve_metadata = val.eq_ignore_ascii_case("true") || val == "1";
+            }
+            "conv_embed_cover" => {
+                cfg.conv_embed_cover = val.eq_ignore_ascii_case("true") || val == "1";
+            }
+            "conv_copy_cover" => {
+                cfg.conv_copy_cover = val.eq_ignore_ascii_case("true") || val == "1";
+            }
+            "conv_cover_path" => {
+                if !val.is_empty() {
+                    cfg.conv_cover_path = val.to_string();
+                }
+            }
             "conv_template" => {
                 let t = val.trim();
                 if !t.is_empty() {
@@ -669,9 +729,12 @@ pub fn save_config(cfg: &PersistedConfig) {
         .unwrap_or("")
         .replace(['\r', '\n'], "");
     let safe_conv_template = cfg.conv_template.trim().replace(['\r', '\n'], "");
+    let safe_conv_output_dir = cfg.conv_output_dir.trim().replace(['\r', '\n'], "");
+    let safe_conv_format = cfg.conv_format.trim().replace(['\r', '\n'], "");
+    let safe_conv_cover_path = cfg.conv_cover_path.trim().replace(['\r', '\n'], "");
     let safe_org_template = cfg.org_template.trim().replace(['\r', '\n'], "");
     let mut content = format!(
-        "theme_mode={}\nis_dark={}\naccent_id={}\nvolume={:.4}\npreamp={:.4}\nreplaygain_enabled={}\nbalance={:.4}\nmuted={}\nsmooth_fade={}\neq_enabled={}\neq_preset_id={}\neq_preamp_db={:.2}\neq_bands={}\nshow_visualizer={}\nautoplay_on_add={}\nremember_playlist={}\nadaptive_tint={}\nrepeat_mode={}\nshuffle={}\nselected_output_id={}\nlast_track_path={}\nlast_position_secs={:.2}\neq_presets_path={}\nplaylist_path={}\ndefault_music_dir={}\nconv_organize={}\nconv_template={}\norg_template={}\n",
+        "theme_mode={}\nis_dark={}\naccent_id={}\nvolume={:.4}\npreamp={:.4}\nreplaygain_enabled={}\nbalance={:.4}\nmuted={}\nsmooth_fade={}\neq_enabled={}\neq_preset_id={}\neq_preamp_db={:.2}\neq_bands={}\nshow_visualizer={}\nautoplay_on_add={}\nremember_playlist={}\nadaptive_tint={}\nrepeat_mode={}\nshuffle={}\nselected_output_id={}\nlast_track_path={}\nlast_position_secs={:.2}\neq_presets_path={}\nplaylist_path={}\ndefault_music_dir={}\nconv_organize={}\nconv_same_folder={}\nconv_output_dir={}\nconv_format={}\nconv_bitrate_kbps={}\nconv_flac_level={}\nconv_overwrite={}\nconv_preserve_metadata={}\nconv_embed_cover={}\nconv_copy_cover={}\nconv_cover_path={}\nconv_template={}\norg_template={}\n",
         cfg.theme_mode.as_str(),
         cfg.is_dark,
         safe_accent,
@@ -698,6 +761,16 @@ pub fn save_config(cfg: &PersistedConfig) {
         safe_playlist_path,
         safe_music_dir,
         cfg.conv_organize,
+        cfg.conv_same_folder,
+        safe_conv_output_dir,
+        safe_conv_format,
+        cfg.conv_bitrate_kbps,
+        cfg.conv_flac_level,
+        cfg.conv_overwrite,
+        cfg.conv_preserve_metadata,
+        cfg.conv_embed_cover,
+        cfg.conv_copy_cover,
+        safe_conv_cover_path,
         safe_conv_template,
         safe_org_template,
     );

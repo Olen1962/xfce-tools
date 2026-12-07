@@ -1,44 +1,44 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use eframe::egui;
 
 use crate::audio::dsp::{
-    detect_eq_preset_id, normalize_preset_id, slugify_preset_id, EqPreset, EQ_BAND_COUNT,
-    SPECTRUM_BARS,
+    EQ_BAND_COUNT, EqPreset, SPECTRUM_BARS, detect_eq_preset_id, normalize_preset_id,
+    slugify_preset_id,
 };
-use crate::audio::{enumerate_audio_outputs, AudioEngine};
+use crate::audio::{AudioEngine, enumerate_audio_outputs};
 use crate::cli::CliOptions;
 use crate::config::{
-    app_config_dir, default_config_dir, default_music_dir_path, expand_tilde, load_config,
-    load_eq_presets, load_saved_playlist_paths, migrate_config_files, read_location_pointer,
-    reset_eq_presets_to_defaults, resolve_config_dir_with_source, resolve_eq_presets_path,
-    resolve_music_dir, resolve_playlist_path, save_config, save_eq_presets, save_playlist_paths,
-    write_location_pointer, ConfigDirSource, PersistedConfig,
+    ConfigDirSource, PersistedConfig, app_config_dir, default_config_dir, default_music_dir_path,
+    expand_tilde, load_config, load_eq_presets, load_saved_playlist_paths, migrate_config_files,
+    read_location_pointer, reset_eq_presets_to_defaults, resolve_config_dir_with_source,
+    resolve_eq_presets_path, resolve_music_dir, resolve_playlist_path, save_config,
+    save_eq_presets, save_playlist_paths, write_location_pointer,
 };
 use crate::instance::SingleInstance;
 use crate::library::{
     collect_audio_files_recursive, decode_cover_texture, is_m3u_playlist_file,
     is_supported_audio_file, parse_m3u_file, read_track_metadata,
 };
-use xfce_ui::{gtk4, Gtk4Config};
 use crate::models::{
-    next_random_index, AudioCommand, AudioEvent, AudioOutputOption, ConverterStep, LibraryEvent,
-    PathTarget, PrefSection, RepeatMode, SourceAudioInfo, ThemeMode, ToolEvent, ToolSection,
-    Track, SUPPORTED_EXTENSIONS,
+    AudioCommand, AudioEvent, AudioOutputOption, ConverterPrefs, ConverterPrefsTab, LibraryEvent,
+    PathTarget, PrefSection, RepeatMode, SUPPORTED_EXTENSIONS, SourceAudioInfo, ThemeMode,
+    ToolEvent, ToolSection, Track, next_random_index,
 };
 use crate::theme::{accent_preset_by_id, detect_system_dark_mode, install_system_fallback_fonts};
 use crate::tools::{
-    build_convert_destination, build_organized_destination, build_organized_destination_with_ext,
-    convert_file_with_ffmpeg, copy_cover_to_dest_folder, copy_or_move_file, detect_ffmpeg_version,
-    embed_cover_into_audio, find_cover_image_in_folder, probe_source_audio_info,
-    source_audio_info_from_track, ConvertFormat, OrganizeMode, OrganizePreviewItem,
+    ConvertFormat, OrganizeMode, OrganizePreviewItem, build_convert_destination,
+    build_organized_destination, build_organized_destination_with_ext, convert_file_with_ffmpeg,
+    copy_cover_to_dest_folder, copy_or_move_file, detect_ffmpeg_version, embed_cover_into_audio,
+    find_cover_image_in_folder, probe_source_audio_info, source_audio_info_from_track,
 };
 use crate::ui::{self, UiActions};
+use xfce_ui::{Gtk4Config, gtk4};
 
 pub struct VeludoPlayerApp {
     pub(crate) gtk_cfg: Gtk4Config,
@@ -68,9 +68,11 @@ pub struct VeludoPlayerApp {
     pub(crate) conv_copy_cover: bool,
     pub(crate) conv_cover_path: String,
     pub(crate) conv_detected_cover: Option<String>,
-    pub(crate) conv_step: ConverterStep,
     pub(crate) conv_last_output_dir: Option<PathBuf>,
     pub(crate) conv_overwrite: bool,
+    pub(crate) conv_prefs_open: bool,
+    pub(crate) conv_prefs_tab: ConverterPrefsTab,
+    pub(crate) conv_prefs: ConverterPrefs,
     pub(crate) org_files: Vec<PathBuf>,
     pub(crate) org_mode: OrganizeMode,
     pub(crate) org_output_dir: String,
@@ -83,6 +85,7 @@ pub struct VeludoPlayerApp {
     pub(crate) tool_active_is_organizer: bool,
     pub(crate) tool_done: usize,
     pub(crate) tool_total: usize,
+    pub(crate) tool_current_index: usize,
     pub(crate) tool_current_label: String,
     pub(crate) tool_last_summary: Option<String>,
     pub(crate) tool_last_errors: Vec<String>,
@@ -192,9 +195,7 @@ impl VeludoPlayerApp {
                     cfg.eq_preamp_db = found.preamp_db;
                     cfg.eq_bands = found.bands;
                 } else {
-                    cli_toast = Some(format!(
-                        "Preset EQ '{wanted_eq}' não encontrado."
-                    ));
+                    cli_toast = Some(format!("Preset EQ '{wanted_eq}' não encontrado."));
                 }
             }
         }
@@ -343,16 +344,31 @@ impl VeludoPlayerApp {
             conv_same_folder: false,
             conv_output_dir: String::new(),
             conv_organize: cfg.conv_organize,
-            conv_template: cfg.conv_template,
+            conv_template: cfg.conv_template.clone(),
             conv_preview: Vec::new(),
             conv_preserve_metadata: true,
             conv_embed_cover: true,
             conv_copy_cover: true,
             conv_cover_path: String::new(),
             conv_detected_cover: None,
-            conv_step: ConverterStep::FilesAndDest,
+            conv_overwrite: cfg.conv_overwrite,
             conv_last_output_dir: None,
-            conv_overwrite: false,
+            conv_prefs_open: false,
+            conv_prefs_tab: ConverterPrefsTab::default(),
+            conv_prefs: ConverterPrefs {
+                same_folder: cfg.conv_same_folder,
+                output_dir: cfg.conv_output_dir.clone(),
+                format: cfg.conv_format.clone(),
+                bitrate_kbps: cfg.conv_bitrate_kbps,
+                flac_level: cfg.conv_flac_level,
+                overwrite: cfg.conv_overwrite,
+                organize: cfg.conv_organize,
+                template: cfg.conv_template.clone(),
+                preserve_metadata: cfg.conv_preserve_metadata,
+                embed_cover: cfg.conv_embed_cover,
+                copy_cover: cfg.conv_copy_cover,
+                cover_path: cfg.conv_cover_path.clone(),
+            },
             org_files: Vec::new(),
             org_mode: OrganizeMode::Copy,
             org_output_dir: String::new(),
@@ -365,6 +381,7 @@ impl VeludoPlayerApp {
             tool_active_is_organizer: false,
             tool_done: 0,
             tool_total: 0,
+            tool_current_index: 0,
             tool_current_label: String::new(),
             tool_last_summary: None,
             tool_last_errors: Vec::new(),
@@ -535,10 +552,7 @@ impl VeludoPlayerApp {
                     let before = expanded.len();
                     collect_audio_files_recursive(&input, &mut expanded);
                     if expanded.len() == before {
-                        errors.push(format!(
-                            "Nenhuma música suportada em {}.",
-                            input.display()
-                        ));
+                        errors.push(format!("Nenhuma música suportada em {}.", input.display()));
                     }
                 } else if input.is_file() && is_m3u_playlist_file(&input) {
                     let before = expanded.len();
@@ -638,16 +652,23 @@ impl VeludoPlayerApp {
             default_music_dir: self.default_music_dir.clone(),
             conv_organize: self.conv_organize,
             conv_template: self.conv_template.clone(),
+            conv_same_folder: self.conv_same_folder,
+            conv_output_dir: self.conv_output_dir.clone(),
+            conv_format: self.conv_format.label().to_string(),
+            conv_bitrate_kbps: self.conv_bitrate_kbps,
+            conv_flac_level: self.conv_flac_level,
+            conv_overwrite: self.conv_overwrite,
+            conv_preserve_metadata: self.conv_preserve_metadata,
+            conv_embed_cover: self.conv_embed_cover,
+            conv_copy_cover: self.conv_copy_cover,
+            conv_cover_path: self.conv_cover_path.clone(),
             org_template: self.org_template.clone(),
             custom_org_templates: self.custom_org_templates.clone(),
         }
     }
 
     pub(crate) fn save_custom_org_template(&mut self, ctx: &egui::Context, tpl_raw: &str) {
-        let name = self
-            .new_template_name
-            .trim()
-            .replace(['\r', '\n', '|'], "");
+        let name = self.new_template_name.trim().replace(['\r', '\n', '|'], "");
         let tpl = tpl_raw.trim().replace(['\r', '\n', '|'], "");
         if name.is_empty() {
             gtk4::adw_toast(ctx, "Escreve um nome para o estilo antes de guardar.");
@@ -745,10 +766,7 @@ impl VeludoPlayerApp {
         self.eq_preset_id =
             detect_eq_preset_id(&self.eq_presets, &self.eq_bands, self.eq_preamp_db);
         let count = self.eq_presets.len();
-        gtk4::adw_toast(
-            ctx,
-            &format!("{count} predefinições carregadas."),
-        );
+        gtk4::adw_toast(ctx, &format!("{count} predefinições carregadas."));
     }
 
     pub(crate) fn save_current_eq_preset(&mut self, ctx: &egui::Context) {
@@ -768,13 +786,14 @@ impl VeludoPlayerApp {
             preamp_db: self.eq_preamp_db.clamp(-6.0, 6.0),
             bands: self.eq_bands,
         };
-        let updated = if let Some(existing) = self
-            .eq_presets
-            .iter_mut()
-            .find(|p| p.id.eq_ignore_ascii_case(&target_id) || p.name.eq_ignore_ascii_case(&trimmed))
-        {
+        let updated = if let Some(existing) = self.eq_presets.iter_mut().find(|p| {
+            p.id.eq_ignore_ascii_case(&target_id) || p.name.eq_ignore_ascii_case(&trimmed)
+        }) {
             let keep_id = existing.id.clone();
-            *existing = EqPreset { id: keep_id.clone(), ..entry };
+            *existing = EqPreset {
+                id: keep_id.clone(),
+                ..entry
+            };
             self.eq_preset_id = keep_id;
             true
         } else {
@@ -817,10 +836,7 @@ impl VeludoPlayerApp {
         match save_eq_presets(self.eq_presets_path.as_deref(), &self.eq_presets) {
             Ok(()) => {
                 self.config_dirty = true;
-                gtk4::adw_toast(
-                    ctx,
-                    &format!("Preset '{removed_name}' removido."),
-                );
+                gtk4::adw_toast(ctx, &format!("Preset '{removed_name}' removido."));
             }
             Err(err) => {
                 gtk4::adw_toast(ctx, &err);
@@ -895,7 +911,10 @@ impl VeludoPlayerApp {
         } else if let Some(resolved) = resolve_playlist_path(self.playlist_path.as_deref()) {
             gtk4::adw_toast(
                 ctx,
-                &format!("Lista de sessão passará a ser gravada em {}.", resolved.display()),
+                &format!(
+                    "Lista de sessão passará a ser gravada em {}.",
+                    resolved.display()
+                ),
             );
         }
     }
@@ -920,7 +939,10 @@ impl VeludoPlayerApp {
         self.music_dir_input = cleaned.unwrap_or_default();
         self.config_dirty = true;
         if is_default {
-            gtk4::adw_toast(ctx, "Pasta inicial de música reposta para o padrão do sistema.");
+            gtk4::adw_toast(
+                ctx,
+                "Pasta inicial de música reposta para o padrão do sistema.",
+            );
         } else {
             gtk4::adw_toast(ctx, "Pasta inicial de música atualizada.");
         }
@@ -1111,7 +1133,10 @@ impl VeludoPlayerApp {
             self.conv_preview.clear();
             self.refresh_detected_converter_cover();
         }
-        gtk4::adw_toast(ctx, &format!("{added} ficheiro(s) adicionados a partir da fila."));
+        gtk4::adw_toast(
+            ctx,
+            &format!("{added} ficheiro(s) adicionados a partir da fila."),
+        );
     }
 
     fn spawn_tool_pick_files(&self, for_organizer: bool) {
@@ -1189,6 +1214,54 @@ impl VeludoPlayerApp {
         } else {
             Some(expand_tilde(trimmed))
         }
+    }
+
+    /// Abre a sub-janela de preferências do conversor numa aba específica,
+    /// copiando as preferências ativas para uma cópia temporária.
+    fn open_conv_prefs(&mut self, tab: ConverterPrefsTab) {
+        self.conv_prefs_open = true;
+        self.conv_prefs_tab = tab;
+        self.conv_prefs = ConverterPrefs {
+            same_folder: self.conv_same_folder,
+            output_dir: self.conv_output_dir.clone(),
+            format: self.conv_format.label().to_string(),
+            bitrate_kbps: self.conv_bitrate_kbps,
+            flac_level: self.conv_flac_level,
+            overwrite: self.conv_overwrite,
+            organize: self.conv_organize,
+            template: self.conv_template.clone(),
+            preserve_metadata: self.conv_preserve_metadata,
+            embed_cover: self.conv_embed_cover,
+            copy_cover: self.conv_copy_cover,
+            cover_path: self.conv_cover_path.clone(),
+        };
+    }
+
+    /// Aplica as preferências temporárias na configuração ativa e fecha a
+    /// sub-janela de preferências.
+    fn apply_conv_prefs(&mut self) {
+        self.conv_same_folder = self.conv_prefs.same_folder;
+        self.conv_output_dir = self.conv_prefs.output_dir.clone();
+        // Restaurar formato a partir da string guardada.
+        if let Some(fmt) = ConvertFormat::from_label(&self.conv_prefs.format) {
+            self.conv_format = fmt;
+        }
+        self.conv_bitrate_kbps = self.conv_prefs.bitrate_kbps;
+        self.conv_flac_level = self.conv_prefs.flac_level;
+        self.conv_overwrite = self.conv_prefs.overwrite;
+        self.conv_organize = self.conv_prefs.organize;
+        self.conv_template = self.conv_prefs.template.clone();
+        self.conv_preserve_metadata = self.conv_prefs.preserve_metadata;
+        self.conv_embed_cover = self.conv_prefs.embed_cover;
+        self.conv_copy_cover = self.conv_prefs.copy_cover;
+        self.conv_cover_path = self.conv_prefs.cover_path.clone();
+        self.conv_prefs_open = false;
+        self.config_dirty = true;
+    }
+
+    /// Descarta as alterações temporárias e fecha a sub-janela de preferências.
+    fn cancel_conv_prefs(&mut self) {
+        self.conv_prefs_open = false;
     }
 
     fn build_convert_preview(&mut self, ctx: &egui::Context) {
@@ -1314,7 +1387,6 @@ impl VeludoPlayerApp {
 
         self.tool_running = true;
         self.tool_active_is_organizer = false;
-        self.conv_step = ConverterStep::ReviewAndRun;
         self.conv_last_output_dir = output_dir
             .clone()
             .or_else(|| files.first().and_then(|p| p.parent().map(PathBuf::from)));
@@ -1345,6 +1417,7 @@ impl VeludoPlayerApp {
                 let _ = tx.send(ToolEvent::Progress {
                     done: idx,
                     total,
+                    current_index: idx,
                     current_label: label,
                 });
                 let dst = if organize {
@@ -1534,6 +1607,7 @@ impl VeludoPlayerApp {
                 let _ = tx.send(ToolEvent::Progress {
                     done: idx,
                     total,
+                    current_index: idx,
                     current_label: label,
                 });
                 match read_track_metadata(src) {
@@ -1632,7 +1706,9 @@ impl VeludoPlayerApp {
                 .set_title("Abrir Ficheiros de Áudio ou Listas")
                 .add_filter(
                     "Áudio e Listas",
-                    &["opus", "flac", "mp3", "ogg", "wav", "m4a", "aac", "m3u", "m3u8"],
+                    &[
+                        "opus", "flac", "mp3", "ogg", "wav", "m4a", "aac", "m3u", "m3u8",
+                    ],
                 )
                 .add_filter("Áudio Suportado", SUPPORTED_EXTENSIONS)
                 .add_filter("Listas (.m3u, .m3u8)", &["m3u", "m3u8"]);
@@ -1771,9 +1847,7 @@ impl VeludoPlayerApp {
                         .file_name()
                         .and_then(|n| n.to_str())
                         .unwrap_or("lista.m3u8");
-                    let _ = tx.send(LibraryEvent::Toast(format!(
-                        "Lista exportada para {name}."
-                    )));
+                    let _ = tx.send(LibraryEvent::Toast(format!("Lista exportada para {name}.")));
                 }
                 Err(err) => {
                     let _ = tx.send(LibraryEvent::Toast(format!(
@@ -1829,24 +1903,81 @@ impl VeludoPlayerApp {
         });
     }
 
+    fn collect_dropped_audio_paths(dropped: Vec<PathBuf>) -> Vec<PathBuf> {
+        let mut file_paths = Vec::new();
+        for p in dropped {
+            if p.is_dir() {
+                collect_audio_files_recursive(&p, &mut file_paths);
+            } else if p.is_file() && is_m3u_playlist_file(&p) {
+                parse_m3u_file(&p, &mut file_paths);
+            } else if p.is_file() && is_supported_audio_file(&p) {
+                file_paths.push(p);
+            }
+        }
+        file_paths
+    }
+
     fn spawn_drop_paths(&mut self, dropped: Vec<PathBuf>) {
-        if self.is_scanning || dropped.is_empty() {
+        if dropped.is_empty() {
+            return;
+        }
+
+        // Quando o Conversor está ativo (lista principal, sem conversão a correr
+        // e sem resultado a mostrar), largar ficheiros/pastas adiciona-os à lista
+        // do conversor em vez da fila de reprodução.
+        let converter_accepts_drop = self.show_tools
+            && self.tool_section == ToolSection::Converter
+            && !self.tool_running
+            && self.tool_last_summary.is_none();
+
+        if converter_accepts_drop {
+            let tx = self.tool_tx.clone();
+            thread::spawn(move || {
+                let paths = Self::collect_dropped_audio_paths(dropped);
+                if paths.is_empty() {
+                    return;
+                }
+                let infos = paths
+                    .iter()
+                    .map(|p| (p.clone(), probe_source_audio_info(p)))
+                    .collect();
+                let _ = tx.send(ToolEvent::FilesAdded {
+                    for_organizer: false,
+                    paths,
+                    infos,
+                });
+            });
+            return;
+        }
+
+        // Organizador: aceita drops na lista do organizador quando ativo.
+        let organizer_accepts_drop =
+            self.show_tools && self.tool_section == ToolSection::Organizer && !self.tool_running;
+
+        if organizer_accepts_drop {
+            let tx = self.tool_tx.clone();
+            thread::spawn(move || {
+                let paths = Self::collect_dropped_audio_paths(dropped);
+                if paths.is_empty() {
+                    return;
+                }
+                let _ = tx.send(ToolEvent::FilesAdded {
+                    for_organizer: true,
+                    paths,
+                    infos: Vec::new(),
+                });
+            });
+            return;
+        }
+
+        if self.is_scanning {
             return;
         }
         self.is_scanning = true;
         let tx = self.lib_tx.clone();
 
         thread::spawn(move || {
-            let mut file_paths = Vec::new();
-            for p in dropped {
-                if p.is_dir() {
-                    collect_audio_files_recursive(&p, &mut file_paths);
-                } else if p.is_file() && is_m3u_playlist_file(&p) {
-                    parse_m3u_file(&p, &mut file_paths);
-                } else if p.is_file() && is_supported_audio_file(&p) {
-                    file_paths.push(p);
-                }
-            }
+            let file_paths = Self::collect_dropped_audio_paths(dropped);
 
             let mut tracks = Vec::new();
             let mut errors = Vec::new();
@@ -2362,11 +2493,19 @@ impl VeludoPlayerApp {
                         PathTarget::Playlist => self.apply_playlist_path(ctx, Some(s)),
                         PathTarget::MusicDir => self.apply_music_dir(ctx, Some(s)),
                         PathTarget::ConverterOutputDir => {
-                            self.conv_output_dir = s;
-                            self.conv_preview.clear();
+                            if self.conv_prefs_open {
+                                self.conv_prefs.output_dir = s;
+                            } else {
+                                self.conv_output_dir = s;
+                                self.conv_preview.clear();
+                            }
                         }
                         PathTarget::ConverterCoverImage => {
-                            self.conv_cover_path = s;
+                            if self.conv_prefs_open {
+                                self.conv_prefs.cover_path = s;
+                            } else {
+                                self.conv_cover_path = s;
+                            }
                         }
                         PathTarget::OrganizerOutputDir => {
                             self.org_output_dir = s;
@@ -2425,10 +2564,12 @@ impl VeludoPlayerApp {
                 ToolEvent::Progress {
                     done,
                     total,
+                    current_index,
                     current_label,
                 } => {
                     self.tool_done = done;
                     self.tool_total = total;
+                    self.tool_current_index = current_index;
                     self.tool_current_label = current_label;
                 }
                 ToolEvent::Finished { summary, errors } => {
@@ -2438,9 +2579,6 @@ impl VeludoPlayerApp {
                     self.tool_last_errors = errors;
                     gtk4::adw_toast(ctx, &summary);
                     self.tool_last_summary = Some(summary);
-                    if !self.tool_active_is_organizer {
-                        self.conv_step = ConverterStep::Done;
-                    }
                 }
             }
         }
@@ -2774,6 +2912,15 @@ impl VeludoPlayerApp {
         if actions.start_convert {
             self.spawn_convert(ctx);
         }
+        if let Some(tab) = actions.open_conv_prefs {
+            self.open_conv_prefs(tab);
+        }
+        if actions.apply_conv_prefs {
+            self.apply_conv_prefs();
+        }
+        if actions.cancel_conv_prefs {
+            self.cancel_conv_prefs();
+        }
         if actions.preview_organize {
             self.build_organize_preview(ctx);
         }
@@ -3053,7 +3200,21 @@ impl eframe::App for VeludoPlayerApp {
         });
 
         if is_hovering_files {
-            ui::widgets::render_drop_overlay(ctx, self.is_dark);
+            let target_label = if self.show_tools
+                && self.tool_section == ToolSection::Converter
+                && !self.tool_running
+                && self.tool_last_summary.is_none()
+            {
+                "Larga aqui para adicionar à lista do Conversor"
+            } else if self.show_tools
+                && self.tool_section == ToolSection::Organizer
+                && !self.tool_running
+            {
+                "Larga aqui para adicionar à lista do Organizador"
+            } else {
+                "Larga aqui os ficheiros ou pastas de áudio"
+            };
+            ui::widgets::render_drop_overlay(ctx, self.is_dark, target_label);
         }
 
         ui::widgets::render_track_details_window(ctx, self);

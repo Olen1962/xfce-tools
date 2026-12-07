@@ -4,18 +4,19 @@ use crate::app::VeludoPlayerApp;
 use crate::config::{
     default_music_dir_path, expand_tilde, open_folder_in_system, resolve_music_dir,
 };
-use xfce_ui::gtk4;
-use crate::models::{ConverterStep, PathTarget, ToolSection};
+use crate::models::{ConverterPrefsTab, PathTarget, ToolSection};
 use crate::tools::{
-    evaluate_conversion_quality, format_source_quality_badge, suggest_safe_bitrate_kbps,
-    ConvertFormat, OrganizeMode, QualityWarning, QualityWarningKind, BITRATE_OPTIONS,
-    ORGANIZE_TEMPLATES,
+    BITRATE_OPTIONS, ConvertFormat, ORGANIZE_TEMPLATES, OrganizeMode, QualityWarning,
+    QualityWarningKind, evaluate_conversion_quality, format_source_quality_badge,
+    suggest_safe_bitrate_kbps,
 };
+use xfce_ui::gtk4;
 
 use super::UiActions;
 
 fn draw_divider(ui: &mut egui::Ui, divider_color: egui::Color32) {
-    let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    let (r, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
     ui.painter().line_segment(
         [
             egui::pos2(r.left() + 16.0, r.center().y),
@@ -24,6 +25,950 @@ fn draw_divider(ui: &mut egui::Ui, divider_color: egui::Color32) {
         egui::Stroke::new(1.0_f32, divider_color),
     );
 }
+
+// ────────────────────────────────────────────────────────────────────────────
+// Conversor de Áudio — vista principal estilo SoundConverter (limpa, densa)
+// ────────────────────────────────────────────────────────────────────────────
+
+#[allow(clippy::too_many_arguments)]
+fn render_converter_main(
+    ctx: &egui::Context,
+    ui: &mut egui::Ui,
+    app: &mut VeludoPlayerApp,
+    divider_color: egui::Color32,
+    muted_color: egui::Color32,
+    entry_bg: egui::Color32,
+    border_color: egui::Color32,
+    warn_col: egui::Color32,
+    actions: &mut UiActions,
+) {
+    let success_fg = app.gtk_cfg.palette.success_fg;
+    let accent_fg = app.gtk_cfg.palette.accent_fg;
+    let destructive_fg = app.gtk_cfg.palette.destructive_fg;
+    let window_fg = app.gtk_cfg.palette.window_fg;
+    let accent_bg = app.gtk_cfg.palette.accent_bg;
+    let success_bg = app.gtk_cfg.palette.success_bg;
+    let destructive_bg = app.gtk_cfg.palette.destructive_bg;
+
+    // ── Header de progresso global (quando a converter) ─────────────────────
+    if app.tool_running && !app.tool_active_is_organizer {
+        let frac = if app.tool_total > 0 {
+            app.tool_done as f32 / app.tool_total as f32
+        } else {
+            0.0
+        };
+        let pct = (frac * 100.0).round() as u32;
+
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(16, 10))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "A converter {}/{} ({pct}%)",
+                            app.tool_done, app.tool_total
+                        ))
+                        .size(14.0)
+                        .strong()
+                        .color(window_fg),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if gtk4::gtk_button_destructive(ui, "Cancelar").clicked() {
+                            actions.cancel_tool = true;
+                        }
+                    });
+                });
+                ui.add_space(4.0);
+                ui.small(egui::RichText::new(&app.tool_current_label).color(muted_color));
+                ui.add_space(6.0);
+                gtk4::gtk_progress_bar(ui, frac);
+            });
+        ui.add_space(4.0);
+    } else {
+        // Resultado final após conversão.
+        if !app.tool_running && app.tool_last_summary.is_some() && !app.tool_active_is_organizer {
+            render_conv_done(
+                ctx,
+                ui,
+                app,
+                divider_color,
+                muted_color,
+                warn_col,
+                success_fg,
+                actions,
+            );
+            return;
+        }
+    }
+
+    if !app.tool_running && app.tool_last_summary.is_some() && !app.tool_active_is_organizer {
+        render_conv_done(
+            ctx,
+            ui,
+            app,
+            divider_color,
+            muted_color,
+            warn_col,
+            success_fg,
+            actions,
+        );
+        return;
+    }
+
+    // ── Vista principal: lista de ficheiros ────────────────────────────────
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(16, 8))
+        .show(ui, |ui| {
+            // Barra de ações no topo
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if gtk4::gtk_button_flat(ui, "Adicionar ficheiros").clicked() {
+                    actions.tool_pick_files = Some(false);
+                }
+                if gtk4::gtk_button_flat(ui, "Adicionar pastas").clicked() {
+                    actions.tool_pick_folder = Some(false);
+                }
+                if gtk4::gtk_button_flat(ui, "Fila atual").clicked() {
+                    actions.tool_use_playlist = Some(false);
+                }
+                if !app.conv_files.is_empty() {
+                    ui.add_space(8.0);
+                    if gtk4::gtk_button_flat(ui, "Limpar").clicked() {
+                        app.conv_files.clear();
+                        app.conv_file_info.clear();
+                        app.conv_preview.clear();
+                        app.conv_detected_cover = None;
+                    }
+                }
+            });
+
+            ui.add_space(8.0);
+
+            // Caixa da lista com altura fixa e scroll interno
+            let mut remove_idx: Option<usize> = None;
+            let list_id = egui::Id::new("veludo_conv_files_scroll");
+            let list_height = 280.0;
+
+            egui::Frame::NONE
+                .fill(entry_bg)
+                .stroke(egui::Stroke::new(1.0_f32, border_color))
+                .corner_radius(egui::CornerRadius::same(8))
+                .inner_margin(egui::Margin::same(4))
+                .show(ui, |ui| {
+                    let (_resp, _rect) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), list_height),
+                        egui::Sense::hover(),
+                    );
+
+                    if app.conv_files.is_empty() {
+                        ui.vertical_centered_justified(|ui| {
+                            ui.add_space(list_height / 2.0 - 24.0);
+                            ui.label(
+                                egui::RichText::new("Largar ficheiros ou pastas aqui")
+                                    .size(14.0)
+                                    .color(muted_color.gamma_multiply(0.6)),
+                            );
+                        });
+                    } else {
+                        let is_converting = app.tool_running && !app.tool_active_is_organizer;
+                        let current_idx = if is_converting {
+                            Some(app.tool_current_index)
+                        } else {
+                            None
+                        };
+                        let done_count = if is_converting { app.tool_done } else { 0 };
+
+                        egui::ScrollArea::vertical()
+                            .id_salt(list_id)
+                            .max_height(list_height)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                for (idx, path) in app.conv_files.iter().enumerate() {
+                                    let info = app.conv_file_info.get(path);
+                                    let row_warn = info.and_then(|inf| {
+                                        evaluate_conversion_quality(
+                                            path,
+                                            inf,
+                                            app.conv_format,
+                                            app.conv_bitrate_kbps,
+                                        )
+                                    });
+
+                                    let is_done = idx < done_count;
+                                    let is_active = current_idx == Some(idx);
+                                    let has_error = is_done
+                                        && !app.tool_last_errors.is_empty()
+                                        && app.tool_last_errors.iter().any(|e| {
+                                            path.file_name()
+                                                .and_then(|n| n.to_str())
+                                                .map(|n| e.contains(n))
+                                                .unwrap_or(false)
+                                        });
+
+                                    // Cores usando a paleta xfce-ui
+                                    let row_bg = if is_active {
+                                        accent_bg.gamma_multiply(0.3)
+                                    } else if is_done && !has_error {
+                                        success_bg.gamma_multiply(0.15)
+                                    } else if has_error {
+                                        destructive_bg.gamma_multiply(0.2)
+                                    } else {
+                                        egui::Color32::TRANSPARENT
+                                    };
+
+                                    egui::Frame::NONE
+                                        .fill(row_bg)
+                                        .inner_margin(egui::Margin::symmetric(8, 2))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.add_space(4.0);
+                                                let name = path
+                                                    .file_name()
+                                                    .and_then(|n| n.to_str())
+                                                    .unwrap_or("ficheiro");
+
+                                                let name_label = if is_active {
+                                                    egui::RichText::new(name).strong().size(12.5).color(window_fg)
+                                                } else if is_done && !has_error {
+                                                    egui::RichText::new(format!("✓ {name}")).size(12.5).color(success_fg)
+                                                } else if has_error {
+                                                    egui::RichText::new(format!("✗ {name}")).size(12.5).color(destructive_fg)
+                                                } else {
+                                                    egui::RichText::new(name).size(12.5).color(muted_color)
+                                                };
+                                                ui.label(name_label)
+                                                    .on_hover_text(path.display().to_string());
+
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(egui::Align::Center),
+                                                    |ui| {
+                                                        ui.add_space(4.0);
+
+                                                        // Botão remover (apenas se não estiver a converter)
+                                                        if !is_converting {
+                                                            if ui
+                                                                .small_button("×")
+                                                                .on_hover_text("Remover da lista")
+                                                                .clicked()
+                                                            {
+                                                                remove_idx = Some(idx);
+                                                            }
+                                                            ui.add_space(4.0);
+                                                        }
+
+                                                        // Estado / progresso
+                                                        if is_active {
+                                                            let frac = if app.tool_total > 0 {
+                                                                app.tool_done as f32 / app.tool_total as f32
+                                                            } else {
+                                                                0.0
+                                                            };
+                                                            let pct = (frac * 100.0).round() as u32;
+                                                            ui.small(
+                                                                egui::RichText::new(format!("{pct}%"))
+                                                                    .strong()
+                                                                    .color(accent_fg),
+                                                            )
+                                                            .on_hover_text("A converter...");
+                                                            ui.add_space(6.0);
+                                                            ui.add_sized(
+                                                                [80.0, 7.0],
+                                                                egui::ProgressBar::new(frac)
+                                                                    .animate(true)
+                                                                    .show_percentage(),
+                                                            );
+                                                        } else if is_done && !has_error {
+                                                            ui.small(
+                                                                egui::RichText::new("OK")
+                                                                    .strong()
+                                                                    .color(success_fg),
+                                                            )
+                                                            .on_hover_text("Convertido com sucesso");
+                                                        } else if has_error {
+                                                            ui.small(
+                                                                egui::RichText::new("Erro")
+                                                                    .strong()
+                                                                    .color(destructive_fg),
+                                                            )
+                                                            .on_hover_text("Falhou na conversão");
+                                                        } else if is_converting {
+                                                            ui.small(
+                                                                egui::RichText::new("Aguardando…")
+                                                                    .color(muted_color),
+                                                            );
+                                                        }
+
+                                                        // Badge de qualidade (apenas se não for a faixa ativa)
+                                                        if !is_active {
+                                                            if let Some(inf) = info {
+                                                                let badge = format_source_quality_badge(inf);
+                                                                if let Some(ref w) = row_warn {
+                                                                    ui.small(
+                                                                        egui::RichText::new(format!("[!] {badge}"))
+                                                                            .color(warn_col),
+                                                                    )
+                                                                    .on_hover_text(format!(
+                                                                        "Qualidade inferior ao destino ({}).",
+                                                                        w.detail
+                                                                    ));
+                                                                } else {
+                                                                    ui.small(
+                                                                        egui::RichText::new(badge).color(muted_color),
+                                                                    );
+                                                                }
+                                                            }
+                                                        }
+
+                                                        // Auto-scroll para a faixa ativa
+                                                        if is_active {
+                                                            let rect = ui.min_rect();
+                                                            if rect.width() > 0.0 && rect.height() > 0.0 {
+                                                                ui.scroll_to_rect(rect, Some(egui::Align::Center));
+                                                            }
+                                                        }
+                                                    },
+                                                );
+                                            });
+                                        });
+                                }
+                            });
+                    }
+                });
+
+            if let Some(i) = remove_idx {
+                let removed = app.conv_files.remove(i);
+                app.conv_file_info.remove(&removed);
+                app.conv_preview.clear();
+                app.refresh_detected_converter_cover();
+            }
+        });
+
+    draw_divider(ui, divider_color);
+
+    // ── Preferências da conversão (botões de ação por finalidade) ──────────
+    gtk4::adw_preferences_group(ui, Some("Preferências da conversão"), None, |ui| {
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().button_padding = egui::vec2(12.0, 6.0);
+
+            let tabs = [
+                ConverterPrefsTab::Destination,
+                ConverterPrefsTab::Format,
+                ConverterPrefsTab::Folders,
+            ];
+            for &tab in &tabs {
+                let active = app.conv_prefs_tab == tab;
+                let btn = if active {
+                    gtk4::gtk_button_pill(ui, tab.label(), false)
+                } else {
+                    gtk4::gtk_button_flat(ui, tab.label())
+                };
+                if btn.on_hover_text(tab.tooltip()).clicked() {
+                    actions.open_conv_prefs = Some(tab);
+                }
+            }
+        });
+
+        // Resumo ativo numa linha própria
+        ui.add_space(8.0);
+        let dest = if app.conv_same_folder {
+            "mesma pasta do original".to_string()
+        } else if !app.conv_output_dir.trim().is_empty() {
+            app.conv_output_dir.trim().to_string()
+        } else {
+            resolve_music_dir(app.default_music_dir.as_deref())
+                .or_else(default_music_dir_path)
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "~/Música".to_string())
+        };
+        let quality = if app.conv_format.is_lossy() {
+            format!("{} kbps", app.conv_bitrate_kbps)
+        } else if app.conv_format == ConvertFormat::Flac {
+            format!("FLAC nível {}", app.conv_flac_level)
+        } else {
+            "WAV sem compressão".to_string()
+        };
+        ui.label(
+            egui::RichText::new(format!(
+                "Destino: {}  •  Formato: {}  •  Qualidade: {}",
+                dest,
+                app.conv_format.label(),
+                quality
+            ))
+            .size(12.0)
+            .color(muted_color),
+        );
+    });
+
+    draw_divider(ui, divider_color);
+
+    // ── Botão Converter (sempre acessível) ─────────────────────────────────
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(16, 10))
+        .show(ui, |ui| {
+            let count = app.conv_files.len();
+            let can_start = !app.tool_running && count > 0 && app.ffmpeg_version.is_some();
+            let btn_label = if count == 1 {
+                format!("Converter 1 ficheiro para .{}", app.conv_format.ext())
+            } else {
+                format!(
+                    "Converter {count} ficheiros para .{}",
+                    app.conv_format.ext()
+                )
+            };
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_enabled_ui(can_start, |ui| {
+                        if gtk4::gtk_button_suggested(ui, &btn_label).clicked() {
+                            actions.start_convert = true;
+                        }
+                    });
+                    if !can_start && count > 0 && app.ffmpeg_version.is_none() {
+                        ui.small(
+                            egui::RichText::new("Instala o ffmpeg para ativar a conversão.")
+                                .color(warn_col),
+                        );
+                    }
+                });
+            });
+        });
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Sub-janela de preferências do conversor (modal, OK/Cancelar)
+// ────────────────────────────────────────────────────────────────────────────
+
+fn render_converter_prefs_window(
+    ctx: &egui::Context,
+    app: &mut VeludoPlayerApp,
+    _divider_color: egui::Color32,
+    muted_color: egui::Color32,
+    entry_bg: egui::Color32,
+    border_color: egui::Color32,
+    warn_col: egui::Color32,
+    actions: &mut UiActions,
+) {
+    let tab = app.conv_prefs_tab;
+    let title = format!("Preferências — {}", tab.label());
+
+    let mut close = false;
+    let mut apply = false;
+    let mut cancel = false;
+
+    egui::Window::new(&title)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .default_width(560.0)
+        .show(ctx, |ui| {
+            ui.add_space(4.0);
+
+            egui::ScrollArea::vertical()
+                .id_salt("veludo_conv_prefs_scroll")
+                .auto_shrink([false, false])
+                .max_height(380.0)
+                .show(ui, |ui| match tab {
+                    ConverterPrefsTab::Destination => {
+                        render_conv_prefs_destination(
+                            ui,
+                            app,
+                            muted_color,
+                            entry_bg,
+                            border_color,
+                            warn_col,
+                            actions,
+                        );
+                    }
+                    ConverterPrefsTab::Format => {
+                        render_conv_prefs_format(ui, app, warn_col, muted_color);
+                    }
+                    ConverterPrefsTab::Folders => {
+                        render_conv_prefs_folders(
+                            ui,
+                            app,
+                            muted_color,
+                            entry_bg,
+                            border_color,
+                            actions,
+                        );
+                    }
+                });
+
+            ui.add_space(10.0);
+            ui.separator();
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if gtk4::gtk_button_suggested(ui, "OK").clicked() {
+                        apply = true;
+                        close = true;
+                    }
+                    ui.add_space(8.0);
+                    if gtk4::gtk_button_flat(ui, "Cancelar").clicked() {
+                        cancel = true;
+                        close = true;
+                    }
+                });
+            });
+
+            // Escape fecha apenas esta janela de preferências do conversor
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                cancel = true;
+                close = true;
+            }
+        });
+
+    if close {
+        if apply {
+            actions.apply_conv_prefs = true;
+        } else if cancel {
+            actions.cancel_conv_prefs = true;
+        }
+    }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Aba: Destino e conflitos
+// ────────────────────────────────────────────────────────────────────────────
+
+fn render_conv_prefs_destination(
+    ui: &mut egui::Ui,
+    app: &mut VeludoPlayerApp,
+    _muted_color: egui::Color32,
+    _entry_bg: egui::Color32,
+    _border_color: egui::Color32,
+    _warn_col: egui::Color32,
+    actions: &mut UiActions,
+) {
+    let default_dir =
+        resolve_music_dir(app.default_music_dir.as_deref()).or_else(default_music_dir_path);
+    let default_hint = default_dir
+        .as_ref()
+        .map(|p| format!("Padrão: {}", p.display()))
+        .unwrap_or_else(|| "Padrão: ~/Música".to_string());
+
+    let prev_same = app.conv_prefs.same_folder;
+    gtk4::adw_action_row(ui, "Guardar na mesma pasta do original", None, true, |ui| {
+        let resp = gtk4::gtk_switch(ui, &mut app.conv_prefs.same_folder);
+        resp.on_hover_text("Quando desligado, usa a pasta de destino definida abaixo.");
+    });
+    if app.conv_prefs.same_folder != prev_same {
+        app.conv_prefs.output_dir.clear();
+    }
+
+    if !app.conv_prefs.same_folder {
+        ui.add_space(8.0);
+        gtk4::adw_entry_row(
+            ui,
+            "Pasta de destino",
+            false,
+            &mut app.conv_prefs.output_dir,
+            &default_hint,
+        )
+        .on_hover_text("Deixa vazio para usar a pasta de música predefinida.");
+
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if gtk4::gtk_button_flat(ui, "Escolher...").clicked() {
+                actions.pick_path = Some(PathTarget::ConverterOutputDir);
+            }
+            let open_target = if app.conv_prefs.output_dir.trim().is_empty() {
+                default_dir
+            } else {
+                Some(expand_tilde(&app.conv_prefs.output_dir))
+            };
+            if let Some(target) = open_target {
+                if gtk4::gtk_button_flat(ui, "Abrir pasta").clicked() {
+                    if let Err(err) = open_folder_in_system(&target) {
+                        let _ = err;
+                    }
+                }
+            }
+        });
+    }
+
+    ui.add_space(10.0);
+    gtk4::adw_action_row(ui, "Sobrescrever ficheiros existentes", None, false, |ui| {
+        gtk4::gtk_switch(ui, &mut app.conv_prefs.overwrite)
+            .on_hover_text("Quando desligado, ficheiros de destino já existentes são ignorados.");
+    });
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Aba: Formato e qualidade
+// ────────────────────────────────────────────────────────────────────────────
+
+fn render_conv_prefs_format(
+    ui: &mut egui::Ui,
+    app: &mut VeludoPlayerApp,
+    warn_col: egui::Color32,
+    muted_color: egui::Color32,
+) {
+    let current_fmt =
+        ConvertFormat::from_label(&app.conv_prefs.format).unwrap_or(ConvertFormat::Opus);
+
+    // ComboBox para formato de saída
+    let mut selected = current_fmt;
+    egui::ComboBox::from_id_salt("veludo_conv_format_combo")
+        .width(320.0)
+        .selected_text(current_fmt.label())
+        .show_ui(ui, |ui| {
+            for &fmt in &ConvertFormat::ALL {
+                let resp = ui.selectable_value(&mut selected, fmt, fmt.label());
+                let tip = match fmt {
+                    ConvertFormat::Opus => {
+                        "Compressão eficiente, boa qualidade em bitrates baixos."
+                    }
+                    ConvertFormat::Flac => "Sem perdas, ficheiros maiores.",
+                    ConvertFormat::Mp3 => "Compatibilidade ampla.",
+                    ConvertFormat::OggVorbis => "Compressão com perdas, alternativa aberta.",
+                    ConvertFormat::Aac => "Compressão com perdas em contentor M4A.",
+                    ConvertFormat::Wav => "Sem compressão, sem perdas.",
+                };
+                resp.on_hover_text(tip);
+            }
+        });
+    if selected != current_fmt {
+        app.conv_prefs.format = selected.label().to_string();
+        if selected.is_lossy() {
+            app.conv_prefs.bitrate_kbps = selected.default_bitrate_kbps();
+        }
+    }
+
+    ui.add_space(10.0);
+    let current_fmt =
+        ConvertFormat::from_label(&app.conv_prefs.format).unwrap_or(ConvertFormat::Opus);
+
+    if current_fmt.is_lossy() {
+        // Botões de bitrate
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for &br in BITRATE_OPTIONS {
+                let label = format!("{br}k");
+                let is_sel = app.conv_prefs.bitrate_kbps == br;
+                let btn = if is_sel {
+                    gtk4::gtk_button_pill(ui, &label, false)
+                } else {
+                    gtk4::gtk_button_flat(ui, &label)
+                };
+                if btn.on_hover_text("Taxa de bits alvo").clicked() {
+                    app.conv_prefs.bitrate_kbps = br;
+                }
+            }
+        });
+    } else if current_fmt == ConvertFormat::Flac {
+        ui.horizontal(|ui| {
+            ui.label("Compressão FLAC")
+                .on_hover_text("0 é mais rápido; 8 produz ficheiros menores.");
+            ui.add(
+                egui::Slider::new(&mut app.conv_prefs.flac_level, 0..=8)
+                    .text("0–8")
+                    .show_value(true),
+            );
+        });
+    } else {
+        ui.small(egui::RichText::new("WAV: PCM 16-bit, sem compressão.").color(muted_color))
+            .on_hover_text("O ficheiro de saída mantém áudio sem perdas e sem compressão.");
+    }
+
+    // Aviso de qualidade inferior
+    let warnings = collect_quality_warnings_from_prefs(app);
+    if !warnings.is_empty() {
+        ui.add_space(10.0);
+        let has_lossless = warnings
+            .iter()
+            .any(|w| w.kind == QualityWarningKind::LossyToLossless);
+        let explanation = if has_lossless {
+            "Passar áudio com perdas para sem perdas aumenta muito o ficheiro sem ganho real."
+        } else {
+            "Subir o bitrate acima do original apenas inflaciona o ficheiro."
+        };
+        let p = &app.gtk_cfg.palette;
+        egui::Frame::NONE
+            .fill(p.destructive_bg.gamma_multiply(0.1))
+            .stroke(egui::Stroke::new(
+                1.0_f32,
+                p.destructive_bg.gamma_multiply(0.3),
+            ))
+            .corner_radius(egui::CornerRadius::same(8))
+            .inner_margin(egui::Margin::symmetric(12, 8))
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Aviso: {} ficheiro(s) com qualidade original inferior ao destino",
+                        warnings.len()
+                    ))
+                    .strong()
+                    .color(warn_col),
+                );
+                ui.small(egui::RichText::new(explanation).color(muted_color));
+                for w in warnings.iter().take(5) {
+                    ui.small(
+                        egui::RichText::new(format!("• {} ({})", w.file_name, w.detail))
+                            .color(warn_col),
+                    );
+                }
+                if warnings.len() > 5 {
+                    ui.small(
+                        egui::RichText::new(format!("… e mais {}", warnings.len() - 5))
+                            .color(muted_color),
+                    );
+                }
+                if current_fmt.is_lossy() {
+                    let min_br = warnings.iter().filter_map(|w| w.source_bitrate_kbps).min();
+                    if let Some(min_br) = min_br {
+                        let suggested = suggest_safe_bitrate_kbps(min_br);
+                        if suggested < app.conv_prefs.bitrate_kbps {
+                            ui.add_space(4.0);
+                            if gtk4::gtk_button_flat(ui, &format!("Ajustar para {suggested}k"))
+                                .clicked()
+                            {
+                                app.conv_prefs.bitrate_kbps = suggested;
+                            }
+                        }
+                    }
+                }
+            });
+    }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Aba: Pastas, etiquetas e capa
+// ────────────────────────────────────────────────────────────────────────────
+
+fn render_conv_prefs_folders(
+    ui: &mut egui::Ui,
+    app: &mut VeludoPlayerApp,
+    _muted_color: egui::Color32,
+    entry_bg: egui::Color32,
+    border_color: egui::Color32,
+    actions: &mut UiActions,
+) {
+    gtk4::adw_action_row(ui, "Organizar em pastas por metadados", None, true, |ui| {
+        gtk4::gtk_switch(ui, &mut app.conv_prefs.organize)
+            .on_hover_text("Cria subpasta com o nome do álbum (ou modelo escolhido) ao converter.");
+    });
+
+    if app.conv_prefs.organize {
+        ui.add_space(4.0);
+        let current_label = ORGANIZE_TEMPLATES
+            .iter()
+            .find(|(_, tpl)| *tpl == app.conv_prefs.template)
+            .map(|(lbl, _)| (*lbl).to_string())
+            .unwrap_or_else(|| "Personalizado".to_string());
+
+        egui::ComboBox::from_id_salt("veludo_conv_prefs_tpl")
+            .width(320.0)
+            .selected_text(&current_label)
+            .show_ui(ui, |ui| {
+                for &(lbl, tpl) in ORGANIZE_TEMPLATES {
+                    if ui
+                        .selectable_label(app.conv_prefs.template == tpl, lbl)
+                        .clicked()
+                    {
+                        app.conv_prefs.template = tpl.to_string();
+                    }
+                }
+                if !app.custom_org_templates.is_empty() {
+                    ui.separator();
+                    for (name, tpl) in &app.custom_org_templates {
+                        let label = format!("★ {name}");
+                        if ui
+                            .selectable_label(app.conv_prefs.template == tpl.trim(), &label)
+                            .on_hover_text(tpl)
+                            .clicked()
+                        {
+                            app.conv_prefs.template = tpl.clone();
+                        }
+                    }
+                }
+            });
+    }
+
+    ui.add_space(4.0);
+    gtk4::adw_action_row(ui, "Preservar metadados", None, true, |ui| {
+        gtk4::gtk_switch(ui, &mut app.conv_prefs.preserve_metadata)
+            .on_hover_text("Copia etiquetas (artista, álbum, título) da faixa original.");
+    });
+    gtk4::adw_action_row(
+        ui,
+        "Anexar imagem de capa à música convertida",
+        None,
+        true,
+        |ui| {
+            gtk4::gtk_switch(ui, &mut app.conv_prefs.embed_cover)
+                .on_hover_text("Embute a capa no ficheiro de saída (Opus, OGG, FLAC, MP3, M4A).");
+        },
+    );
+    gtk4::adw_action_row(
+        ui,
+        "Copiar imagem de capa para a pasta de destino",
+        None,
+        false,
+        |ui| {
+            gtk4::gtk_switch(ui, &mut app.conv_prefs.copy_cover)
+                .on_hover_text("Guarda também o ficheiro de imagem junto das faixas convertidas.");
+        },
+    );
+
+    if app.conv_prefs.embed_cover || app.conv_prefs.copy_cover {
+        ui.add_space(4.0);
+        let cover_hint = if !app.conv_prefs.cover_path.trim().is_empty() {
+            format!("Personalizada: {}", app.conv_prefs.cover_path)
+        } else {
+            "Padrão: imagem na pasta dos originais (cover/folder/front/...)".to_string()
+        };
+        ui.horizontal(|ui| {
+            ui.allocate_ui_with_layout(
+                egui::vec2(140.0, 26.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.label("Imagem de capa")
+                        .on_hover_text("Imagem a embutir/copiar como capa.");
+                },
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if !app.conv_prefs.cover_path.trim().is_empty()
+                    && gtk4::gtk_button_flat(ui, "↺ Original").clicked()
+                {
+                    app.conv_prefs.cover_path.clear();
+                }
+                if gtk4::gtk_button_flat(ui, "Escolher imagem").clicked() {
+                    actions.pick_path = Some(PathTarget::ConverterCoverImage);
+                }
+            });
+        });
+        ui.add_space(2.0);
+        egui::Frame::NONE
+            .fill(entry_bg)
+            .stroke(egui::Stroke::new(1.0_f32, border_color))
+            .corner_radius(egui::CornerRadius::same(6))
+            .inner_margin(egui::Margin::symmetric(8, 5))
+            .show(ui, |ui| {
+                let w = (ui.available_width() - 4.0).max(160.0);
+                ui.add_sized(
+                    [w, 20.0],
+                    egui::TextEdit::singleline(&mut app.conv_prefs.cover_path)
+                        .hint_text(cover_hint.as_str())
+                        .frame(false),
+                );
+            });
+    }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Aviso de qualidade a partir das prefs temporárias
+// ────────────────────────────────────────────────────────────────────────────
+
+fn collect_quality_warnings_from_prefs(app: &VeludoPlayerApp) -> Vec<QualityWarning> {
+    let fmt = ConvertFormat::from_label(&app.conv_prefs.format).unwrap_or(ConvertFormat::Opus);
+    app.conv_files
+        .iter()
+        .filter_map(|p| {
+            let info = app.conv_file_info.get(p)?;
+            evaluate_conversion_quality(p, info, fmt, app.conv_prefs.bitrate_kbps)
+        })
+        .collect()
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Resultado final da conversão
+// ────────────────────────────────────────────────────────────────────────────
+
+fn render_conv_done(
+    ctx: &egui::Context,
+    ui: &mut egui::Ui,
+    app: &mut VeludoPlayerApp,
+    divider_color: egui::Color32,
+    muted_color: egui::Color32,
+    warn_col: egui::Color32,
+    ok_col: egui::Color32,
+    _actions: &mut UiActions,
+) {
+    let summary = app
+        .tool_last_summary
+        .clone()
+        .unwrap_or_else(|| "Conversão concluída.".to_string());
+    let has_errors = !app.tool_last_errors.is_empty();
+    let was_cancelled = summary.contains("cancelada");
+    let badge_color = if has_errors || was_cancelled {
+        warn_col
+    } else {
+        ok_col
+    };
+    let headline = if was_cancelled {
+        "Conversão cancelada"
+    } else if has_errors {
+        "Conversão concluída com avisos/erros"
+    } else {
+        "Conversão concluída com sucesso"
+    };
+
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(16, 14))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(headline)
+                        .size(15.0)
+                        .strong()
+                        .color(badge_color),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(ref dir) = app.conv_last_output_dir {
+                        if gtk4::gtk_button_suggested(ui, "Abrir pasta").clicked() {
+                            if let Err(err) = open_folder_in_system(dir) {
+                                gtk4::adw_toast(ctx, &err);
+                            }
+                        }
+                    }
+                });
+            });
+            ui.add_space(6.0);
+            ui.label(&summary);
+
+            if has_errors {
+                ui.add_space(10.0);
+                egui::CollapsingHeader::new(format!("Ver {} erro(s)", app.tool_last_errors.len()))
+                    .id_salt("veludo_conv_done_errors")
+                    .default_open(app.tool_last_errors.len() <= 5)
+                    .show(ui, |ui| {
+                        for err in app.tool_last_errors.iter().take(25) {
+                            ui.small(egui::RichText::new(err).color(muted_color));
+                        }
+                    });
+            }
+        });
+
+    draw_divider(ui, divider_color);
+
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(16, 8))
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if gtk4::gtk_button_flat(ui, "Nova conversão (limpar lista)").clicked() {
+                    app.conv_files.clear();
+                    app.conv_file_info.clear();
+                    app.conv_preview.clear();
+                    app.conv_detected_cover = None;
+                    app.tool_last_summary = None;
+                    app.tool_last_errors.clear();
+                }
+                if gtk4::gtk_button_flat(ui, "Manter lista e ajustar").clicked() {
+                    app.tool_last_summary = None;
+                    app.tool_last_errors.clear();
+                }
+            });
+        });
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Dispatch principal da secção Ferramentas
+// ────────────────────────────────────────────────────────────────────────────
 
 pub fn render(
     ctx: &egui::Context,
@@ -35,6 +980,7 @@ pub fn render(
     let muted_color = app.gtk_cfg.palette.muted_fg;
     let entry_bg = app.gtk_cfg.palette.entry_bg;
     let border_color = app.gtk_cfg.palette.border_color;
+    let warn_col = app.gtk_cfg.palette.destructive_bg;
 
     gtk4::adw_clamp(ui, 740.0, |ui| {
         ui.add_space(12.0);
@@ -45,15 +991,32 @@ pub fn render(
                     .on_hover_text("Voltar ao leitor (Esc)")
                     .clicked()
                 {
+                    if app.conv_prefs_open {
+                        actions.cancel_conv_prefs = true;
+                    }
                     app.show_tools = false;
                 }
             });
         });
         ui.add_space(10.0);
 
+        // Sub-janela modal de preferências do conversor
+        if app.conv_prefs_open {
+            render_converter_prefs_window(
+                ctx,
+                app,
+                divider_color,
+                muted_color,
+                entry_bg,
+                border_color,
+                warn_col,
+                actions,
+            );
+        }
+
         match app.tool_section {
             ToolSection::Converter => {
-                render_converter(
+                render_converter_main(
                     ctx,
                     ui,
                     app,
@@ -61,6 +1024,7 @@ pub fn render(
                     muted_color,
                     entry_bg,
                     border_color,
+                    warn_col,
                     actions,
                 );
             }
@@ -90,621 +1054,10 @@ pub fn render(
     });
 }
 
-fn collect_quality_warnings(app: &VeludoPlayerApp) -> Vec<QualityWarning> {
-    app.conv_files
-        .iter()
-        .filter_map(|p| {
-            let info = app.conv_file_info.get(p)?;
-            evaluate_conversion_quality(p, info, app.conv_format, app.conv_bitrate_kbps)
-        })
-        .collect()
-}
+// ────────────────────────────────────────────────────────────────────────────
+// Organizador de Biblioteca (inalterado, exceto estilo)
+// ────────────────────────────────────────────────────────────────────────────
 
-fn render_converter_stepper(
-    ui: &mut egui::Ui,
-    app: &mut VeludoPlayerApp,
-    muted_color: egui::Color32,
-    actions: &mut UiActions,
-) {
-    let active_idx = app.conv_step.index();
-    let has_result = !app.tool_running
-        && !app.tool_active_is_organizer
-        && app.tool_last_summary.is_some();
-
-    ui.horizontal_wrapped(|ui| {
-        for (i, &step) in ConverterStep::ALL.iter().enumerate() {
-            if i > 0 {
-                ui.small(egui::RichText::new("›").color(muted_color));
-            }
-            let is_active = step == app.conv_step;
-            let is_completed = i < active_idx && step != ConverterStep::Done;
-            let can_click = if app.tool_running {
-                false
-            } else {
-                match step {
-                    ConverterStep::FilesAndDest => true,
-                    ConverterStep::FormatAndQuality => !app.conv_files.is_empty(),
-                    ConverterStep::OrganizeAndCover => !app.conv_files.is_empty(),
-                    ConverterStep::ReviewAndRun => !app.conv_files.is_empty(),
-                    ConverterStep::Done => has_result,
-                }
-            };
-
-            let label = if is_completed {
-                format!("✓ {}", step.label())
-            } else {
-                step.label().to_string()
-            };
-
-            ui.add_enabled_ui(can_click || is_active, |ui| {
-                let resp = if is_active {
-                    gtk4::gtk_button_pill(ui, &label, false)
-                } else {
-                    gtk4::gtk_button_flat(ui, &label)
-                };
-                if resp.clicked() && can_click && !is_active {
-                    app.conv_step = step;
-                    if step == ConverterStep::ReviewAndRun && app.conv_preview.is_empty() {
-                        actions.preview_convert = true;
-                    }
-                }
-            });
-        }
-    });
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_converter(
-    ctx: &egui::Context,
-    ui: &mut egui::Ui,
-    app: &mut VeludoPlayerApp,
-    divider_color: egui::Color32,
-    muted_color: egui::Color32,
-    entry_bg: egui::Color32,
-    border_color: egui::Color32,
-    actions: &mut UiActions,
-) {
-    let ffmpeg_desc = match &app.ffmpeg_version {
-        Some(ver) => format!("Motor detetado: {ver}"),
-        None => "ffmpeg não encontrado no PATH — no FreeBSD instala com: pkg install ffmpeg"
-            .to_string(),
-    };
-    let warn_col = if app.is_dark {
-        egui::Color32::from_rgb(0xF5, 0xC2, 0x11)
-    } else {
-        egui::Color32::from_rgb(0x9C, 0x6B, 0x00)
-    };
-    let warn_bg = if app.is_dark {
-        egui::Color32::from_rgba_unmultiplied(0xF5, 0xC2, 0x11, 22)
-    } else {
-        egui::Color32::from_rgba_unmultiplied(0xE5, 0xA5, 0x0A, 28)
-    };
-    let warn_border = if app.is_dark {
-        egui::Color32::from_rgba_unmultiplied(0xF5, 0xC2, 0x11, 110)
-    } else {
-        egui::Color32::from_rgba_unmultiplied(0x9C, 0x6B, 0x00, 120)
-    };
-    let ok_col = if app.is_dark {
-        egui::Color32::from_rgb(0x57, 0xE3, 0x89)
-    } else {
-        egui::Color32::from_rgb(0x1E, 0x7A, 0x43)
-    };
-
-    // Garante que durante uma conversão ativa ficamos no passo de progresso.
-    if app.tool_running && !app.tool_active_is_organizer {
-        app.conv_step = ConverterStep::ReviewAndRun;
-    }
-
-    // Barra compacta de etapas no topo
-    render_converter_stepper(ui, app, muted_color, actions);
-    ui.add_space(10.0);
-
-    let step_title = match app.conv_step {
-        ConverterStep::FilesAndDest => "Etapa 1 — Origem e Destino",
-        ConverterStep::FormatAndQuality => "Etapa 2 — Formato e Qualidade",
-        ConverterStep::OrganizeAndCover => "Etapa 3 — Organização, Metadados e Capa",
-        ConverterStep::ReviewAndRun => {
-            if app.tool_running && !app.tool_active_is_organizer {
-                "Etapa 4 — A converter..."
-            } else {
-                "Etapa 4 — Rever e Converter"
-            }
-        }
-        ConverterStep::Done => "Etapa 5 — Resultado Final",
-    };
-
-    gtk4::adw_preferences_group(ui, Some(step_title), Some(&ffmpeg_desc), |ui| {
-        if app.ffmpeg_version.is_none() {
-            egui::Frame::NONE
-                .inner_margin(egui::Margin::symmetric(16, 10))
-                .show(ui, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(
-                            egui::RichText::new(
-                                "Instala o pacote ffmpeg (ou verifica o PATH) para ativar a conversão.",
-                            )
-                            .color(warn_col),
-                        );
-                        if gtk4::gtk_button_flat(ui, "↺ Verificar").clicked() {
-                            actions.recheck_ffmpeg = true;
-                        }
-                    });
-                });
-            draw_divider(ui, divider_color);
-        }
-
-        match app.conv_step {
-            ConverterStep::FilesAndDest => {
-                render_conv_step_files(
-                    ctx,
-                    ui,
-                    app,
-                    divider_color,
-                    muted_color,
-                    entry_bg,
-                    border_color,
-                    warn_col,
-                    actions,
-                );
-            }
-            ConverterStep::FormatAndQuality => {
-                render_conv_step_format(
-                    ui,
-                    app,
-                    divider_color,
-                    muted_color,
-                    warn_col,
-                    warn_bg,
-                    warn_border,
-                );
-            }
-            ConverterStep::OrganizeAndCover => {
-                render_conv_step_organize_cover(
-                    ctx,
-                    ui,
-                    app,
-                    divider_color,
-                    muted_color,
-                    entry_bg,
-                    border_color,
-                    actions,
-                );
-            }
-            ConverterStep::ReviewAndRun => {
-                render_conv_step_review(
-                    ui,
-                    app,
-                    divider_color,
-                    muted_color,
-                    entry_bg,
-                    border_color,
-                    warn_col,
-                    actions,
-                );
-            }
-            ConverterStep::Done => {
-                render_conv_step_done(
-                    ctx,
-                    ui,
-                    app,
-                    divider_color,
-                    muted_color,
-                    ok_col,
-                    warn_col,
-                );
-            }
-        }
-    });
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_conv_step_files(
-    ctx: &egui::Context,
-    ui: &mut egui::Ui,
-    app: &mut VeludoPlayerApp,
-    divider_color: egui::Color32,
-    muted_color: egui::Color32,
-    entry_bg: egui::Color32,
-    border_color: egui::Color32,
-    warn_col: egui::Color32,
-    actions: &mut UiActions,
-) {
-    // Ficheiros / pastas de origem
-    egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(16, 12))
-        .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    egui::RichText::new(format!("Ficheiros de origem ({})", app.conv_files.len()))
-                        .strong(),
-                );
-                ui.add_space(14.0);
-                ui.spacing_mut().item_spacing.x = 14.0;
-                if gtk4::gtk_button_flat(ui, "Usar fila atual").clicked() {
-                    actions.tool_use_playlist = Some(false);
-                }
-                if gtk4::gtk_button_flat(ui, "Adicionar ficheiros...").clicked() {
-                    actions.tool_pick_files = Some(false);
-                }
-                if gtk4::gtk_button_flat(ui, "Adicionar pasta...").clicked() {
-                    actions.tool_pick_folder = Some(false);
-                }
-                if !app.conv_files.is_empty() && gtk4::gtk_button_flat(ui, "Limpar").clicked() {
-                    app.conv_files.clear();
-                    app.conv_file_info.clear();
-                    app.conv_preview.clear();
-                    app.conv_detected_cover = None;
-                }
-            });
-
-            if app.conv_files.is_empty() {
-                ui.add_space(6.0);
-                ui.small(
-                    egui::RichText::new(
-                        "Seleciona músicas da fila atual ou adiciona ficheiros/pastas para avançar.",
-                    )
-                    .color(muted_color),
-                );
-            } else {
-                ui.add_space(8.0);
-                let mut remove_idx: Option<usize> = None;
-                egui::Frame::NONE
-                    .fill(entry_bg)
-                    .stroke(egui::Stroke::new(1.0_f32, border_color))
-                    .corner_radius(egui::CornerRadius::same(8))
-                    .inner_margin(egui::Margin::same(6))
-                    .show(ui, |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt("veludo_conv_files_scroll")
-                            .max_height(180.0)
-                            .auto_shrink([false, true])
-                            .show(ui, |ui| {
-                                for (idx, path) in app.conv_files.iter().enumerate() {
-                                    let info = app.conv_file_info.get(path);
-                                    let row_warn = info.and_then(|inf| {
-                                        evaluate_conversion_quality(
-                                            path,
-                                            inf,
-                                            app.conv_format,
-                                            app.conv_bitrate_kbps,
-                                        )
-                                    });
-                                    ui.horizontal(|ui| {
-                                        let name = path
-                                            .file_name()
-                                            .and_then(|n| n.to_str())
-                                            .unwrap_or("ficheiro");
-                                        ui.small(name)
-                                            .on_hover_text(path.display().to_string());
-                                        ui.with_layout(
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                if ui
-                                                    .small_button("×")
-                                                    .on_hover_text("Remover da lista")
-                                                    .clicked()
-                                                {
-                                                    remove_idx = Some(idx);
-                                                }
-                                                if let Some(inf) = info {
-                                                    let badge = format_source_quality_badge(inf);
-                                                    if let Some(ref w) = row_warn {
-                                                        ui.small(
-                                                            egui::RichText::new(format!(
-                                                                "[!] {badge}"
-                                                            ))
-                                                            .color(warn_col),
-                                                        )
-                                                        .on_hover_text(format!(
-                                                            "Qualidade inferior ao destino ({}).",
-                                                            w.detail
-                                                        ));
-                                                    } else {
-                                                        ui.small(
-                                                            egui::RichText::new(badge)
-                                                                .color(muted_color),
-                                                        );
-                                                    }
-                                                }
-                                            },
-                                        );
-                                    });
-                                }
-                            });
-                    });
-                if let Some(i) = remove_idx {
-                    let removed = app.conv_files.remove(i);
-                    app.conv_file_info.remove(&removed);
-                    app.conv_preview.clear();
-                    app.refresh_detected_converter_cover();
-                }
-            }
-        });
-
-    draw_divider(ui, divider_color);
-
-    // Pasta de destino
-    let prev_same = app.conv_same_folder;
-    gtk4::adw_switch_row(
-        ui,
-        "Guardar na mesma pasta do ficheiro original",
-        Some("Desligado = guarda na pasta de destino abaixo (padrão: pasta de música)"),
-        true,
-        &mut app.conv_same_folder,
-    );
-    if app.conv_same_folder != prev_same {
-        app.conv_preview.clear();
-    }
-
-    if !app.conv_same_folder {
-        egui::Frame::NONE
-            .inner_margin(egui::Margin::symmetric(16, 10))
-            .show(ui, |ui| {
-                let default_dir = resolve_music_dir(app.default_music_dir.as_deref())
-                    .or_else(default_music_dir_path);
-                let hint = default_dir
-                    .as_ref()
-                    .map(|p| format!("Pasta predefinida: {} (deixe vazio para usar esta)", p.display()))
-                    .unwrap_or_else(|| "Pasta predefinida: ~/Música (deixe vazio para usar esta)".to_string());
-                ui.label(egui::RichText::new("Pasta de destino").strong());
-                ui.add_space(4.0);
-                egui::Frame::NONE
-                    .fill(entry_bg)
-                    .stroke(egui::Stroke::new(1.0_f32, border_color))
-                    .corner_radius(egui::CornerRadius::same(6))
-                    .inner_margin(egui::Margin::symmetric(8, 5))
-                    .show(ui, |ui| {
-                        let w = (ui.available_width() - 4.0).max(160.0);
-                        let resp = ui.add_sized(
-                            [w, 20.0],
-                            egui::TextEdit::singleline(&mut app.conv_output_dir)
-                                .hint_text(hint.as_str())
-                                .frame(false),
-                        );
-                        if resp.changed() {
-                            app.conv_preview.clear();
-                        }
-                    });
-                ui.add_space(8.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 14.0;
-                    if gtk4::gtk_button_flat(ui, "Escolher...").clicked() {
-                        actions.pick_path = Some(PathTarget::ConverterOutputDir);
-                    }
-                    let open_target = if app.conv_output_dir.trim().is_empty() {
-                        default_dir
-                    } else {
-                        Some(expand_tilde(&app.conv_output_dir))
-                    };
-                    if let Some(target) = open_target {
-                        if gtk4::gtk_button_flat(ui, "Abrir pasta").clicked() {
-                            if let Err(err) = open_folder_in_system(&target) {
-                                gtk4::adw_toast(ctx, &err);
-                            }
-                        }
-                    }
-                });
-            });
-    }
-
-    draw_divider(ui, divider_color);
-
-    // Rodapé de navegação
-    egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(16, 12))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let count = app.conv_files.len();
-                let status = if count == 0 {
-                    "Adiciona pelo menos 1 ficheiro".to_string()
-                } else if count == 1 {
-                    "1 ficheiro pronto".to_string()
-                } else {
-                    format!("{count} ficheiros prontos")
-                };
-                ui.small(egui::RichText::new(status).color(muted_color));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add_enabled_ui(count > 0, |ui| {
-                        if gtk4::gtk_button_suggested(ui, "Seguinte: Formato →").clicked() {
-                            app.conv_step = ConverterStep::FormatAndQuality;
-                        }
-                    });
-                });
-            });
-        });
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_conv_step_format(
-    ui: &mut egui::Ui,
-    app: &mut VeludoPlayerApp,
-    divider_color: egui::Color32,
-    muted_color: egui::Color32,
-    warn_col: egui::Color32,
-    warn_bg: egui::Color32,
-    warn_border: egui::Color32,
-) {
-    // Formato e qualidade
-    egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(16, 12))
-        .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(128.0, 26.0),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.label("Formato de saída");
-                    },
-                );
-                let mut chosen = app.conv_format;
-                egui::ComboBox::from_id_salt("veludo_conv_format")
-                    .width(240.0)
-                    .selected_text(chosen.label())
-                    .show_ui(ui, |ui| {
-                        for &fmt in &ConvertFormat::ALL {
-                            ui.selectable_value(&mut chosen, fmt, fmt.label());
-                        }
-                    });
-                if chosen != app.conv_format {
-                    app.conv_format = chosen;
-                    app.conv_preview.clear();
-                    if chosen.is_lossy() {
-                        app.conv_bitrate_kbps = chosen.default_bitrate_kbps();
-                    }
-                }
-            });
-
-            ui.add_space(8.0);
-
-            ui.horizontal_wrapped(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(128.0, 26.0),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.label("Qualidade");
-                    },
-                );
-                if app.conv_format.is_lossy() {
-                    for &br in BITRATE_OPTIONS {
-                        let label = format!("{br}k");
-                        let clicked = if app.conv_bitrate_kbps == br {
-                            gtk4::gtk_button_pill(ui, &label, false).clicked()
-                        } else {
-                            gtk4::gtk_button_flat(ui, &label).clicked()
-                        };
-                        if clicked {
-                            app.conv_bitrate_kbps = br;
-                        }
-                    }
-                } else if app.conv_format == ConvertFormat::Flac {
-                    ui.add(
-                        egui::Slider::new(&mut app.conv_flac_level, 0..=8)
-                            .text("Compressão FLAC (0 rápido — 8 menor)"),
-                    );
-                } else {
-                    ui.small(
-                        egui::RichText::new("PCM 16-bit sem compressão (sem perdas)")
-                            .color(muted_color),
-                    );
-                }
-            });
-
-            // Aviso de qualidade inferior (inflação fictícia)
-            let warnings = collect_quality_warnings(app);
-            if !warnings.is_empty() {
-                ui.add_space(10.0);
-                let has_lossless = warnings
-                    .iter()
-                    .any(|w| w.kind == QualityWarningKind::LossyToLossless);
-                let min_src_br = warnings
-                    .iter()
-                    .filter(|w| w.kind == QualityWarningKind::BitrateInflation)
-                    .filter_map(|w| w.source_bitrate_kbps)
-                    .min();
-
-                egui::Frame::NONE
-                    .fill(warn_bg)
-                    .stroke(egui::Stroke::new(1.0_f32, warn_border))
-                    .corner_radius(egui::CornerRadius::same(8))
-                    .inner_margin(egui::Margin::symmetric(12, 8))
-                    .show(ui, |ui| {
-                        let title = if warnings.len() == 1 {
-                            "Aviso: 1 ficheiro tem qualidade original inferior ao destino"
-                                .to_string()
-                        } else {
-                            format!(
-                                "Aviso: {} ficheiros têm qualidade original inferior ao destino",
-                                warnings.len()
-                            )
-                        };
-                        ui.label(egui::RichText::new(title).strong().color(warn_col));
-                        let explanation = if has_lossless {
-                            "Passar áudio com perdas para sem perdas aumenta muito o ficheiro sem ganho real."
-                        } else {
-                            "Subir o bitrate acima do original apenas inflaciona o ficheiro (qualidade fictícia)."
-                        };
-                        ui.small(egui::RichText::new(explanation).color(muted_color));
-
-                        if warnings.len() <= 2 {
-                            for w in &warnings {
-                                ui.small(
-                                    egui::RichText::new(format!("• {} ({})", w.file_name, w.detail))
-                                        .color(warn_col),
-                                );
-                            }
-                        } else {
-                            egui::CollapsingHeader::new(format!(
-                                "Ver {} ficheiros afetados",
-                                warnings.len()
-                            ))
-                            .id_salt("veludo_conv_quality_warns")
-                            .show(ui, |ui| {
-                                for w in warnings.iter().take(25) {
-                                    ui.small(
-                                        egui::RichText::new(format!(
-                                            "• {} ({})",
-                                            w.file_name, w.detail
-                                        ))
-                                        .color(warn_col),
-                                    );
-                                }
-                            });
-                        }
-
-                        if app.conv_format.is_lossy() {
-                            if let Some(min_br) = min_src_br {
-                                let suggested = suggest_safe_bitrate_kbps(min_br);
-                                if suggested < app.conv_bitrate_kbps {
-                                    ui.add_space(4.0);
-                                    if gtk4::gtk_button_flat(
-                                        ui,
-                                        &format!("Ajustar para {suggested}k"),
-                                    )
-                                    .clicked()
-                                    {
-                                        app.conv_bitrate_kbps = suggested;
-                                    }
-                                }
-                            }
-                        }
-                    });
-            }
-        });
-
-    draw_divider(ui, divider_color);
-
-    let prev_ow = app.conv_overwrite;
-    gtk4::adw_switch_row(
-        ui,
-        "Sobrescrever ficheiros já existentes",
-        Some("Desligado = ignora ficheiros de destino que já existam"),
-        false,
-        &mut app.conv_overwrite,
-    );
-    if app.conv_overwrite != prev_ow {
-        app.conv_preview.clear();
-    }
-
-    draw_divider(ui, divider_color);
-
-    // Rodapé de navegação da Etapa 2
-    egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(16, 12))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                if gtk4::gtk_button_flat(ui, "← Anterior").clicked() {
-                    app.conv_step = ConverterStep::FilesAndDest;
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if gtk4::gtk_button_suggested(ui, "Seguinte: Pastas e Capa →").clicked() {
-                        app.conv_step = ConverterStep::OrganizeAndCover;
-                    }
-                });
-            });
-        });
-}
-
-#[allow(clippy::too_many_arguments)]
 fn render_template_selector(
     ctx: &egui::Context,
     ui: &mut egui::Ui,
@@ -719,7 +1072,7 @@ fn render_template_selector(
     let active_tpl = if for_organizer {
         app.org_template.trim().to_string()
     } else {
-        app.conv_template.trim().to_string()
+        app.conv_prefs.template.clone()
     };
 
     let matched_custom_name = app
@@ -778,7 +1131,7 @@ fn render_template_selector(
             app.org_template = new_tpl;
             app.org_preview.clear();
         } else {
-            app.conv_template = new_tpl;
+            app.conv_prefs.template = new_tpl;
             app.conv_preview.clear();
         }
         app.config_dirty = true;
@@ -799,7 +1152,7 @@ fn render_template_selector(
             let target = if for_organizer {
                 &mut app.org_template
             } else {
-                &mut app.conv_template
+                &mut app.conv_prefs.template
             };
             let resp = ui.add_sized(
                 [w, 20.0],
@@ -853,476 +1206,22 @@ fn render_template_selector(
         let tpl_snapshot = if for_organizer {
             app.org_template.clone()
         } else {
-            app.conv_template.clone()
+            app.conv_prefs.template.clone()
         };
         app.save_custom_org_template(ctx, &tpl_snapshot);
     }
 
-    ui.add_space(6.0);
+    ui.add_space(3.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        ui.add_space(4.0);
         ui.label(
             egui::RichText::new(
-                "Etiquetas disponíveis: {artist}, {album}, {title}, {track}, {year}, {genre}, {file} (auto)",
+                "Etiquetas: {artist}, {album}, {title}, {track}, {year}, {genre}, {file} (auto)",
             )
             .small()
             .color(muted_color),
         );
     });
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_conv_step_organize_cover(
-    ctx: &egui::Context,
-    ui: &mut egui::Ui,
-    app: &mut VeludoPlayerApp,
-    divider_color: egui::Color32,
-    muted_color: egui::Color32,
-    entry_bg: egui::Color32,
-    border_color: egui::Color32,
-    actions: &mut UiActions,
-) {
-    // Organização por metadados
-    let prev_org = app.conv_organize;
-    gtk4::adw_switch_row(
-        ui,
-        "Organizar em pastas por metadados",
-        Some("Cria subpasta com o nome do álbum (ou modelo escolhido) ao converter"),
-        true,
-        &mut app.conv_organize,
-    );
-    if app.conv_organize != prev_org {
-        app.conv_preview.clear();
-        app.config_dirty = true;
-    }
-
-    if app.conv_organize {
-        egui::Frame::NONE
-            .inner_margin(egui::Margin::symmetric(16, 8))
-            .show(ui, |ui| {
-                render_template_selector(
-                    ctx,
-                    ui,
-                    "veludo_conv_tpl",
-                    "{album}/{track} - {title}",
-                    false,
-                    app,
-                    muted_color,
-                    entry_bg,
-                    border_color,
-                );
-            });
-    }
-
-    draw_divider(ui, divider_color);
-
-    // Metadados e capa
-    gtk4::adw_switch_row(
-        ui,
-        "Preservar metadados",
-        Some("Copia etiquetas (artista, álbum, título) da faixa original"),
-        true,
-        &mut app.conv_preserve_metadata,
-    );
-
-    gtk4::adw_switch_row(
-        ui,
-        "Anexar imagem de capa à música convertida",
-        Some("Embute a capa no ficheiro de saída (Opus, OGG, FLAC, MP3 e M4A)"),
-        true,
-        &mut app.conv_embed_cover,
-    );
-
-    gtk4::adw_switch_row(
-        ui,
-        "Copiar imagem de capa para a pasta de destino",
-        Some("Guarda também o ficheiro de imagem junto das faixas convertidas"),
-        true,
-        &mut app.conv_copy_cover,
-    );
-
-    if app.conv_embed_cover || app.conv_copy_cover {
-        egui::Frame::NONE
-            .inner_margin(egui::Margin::symmetric(16, 8))
-            .show(ui, |ui| {
-                let cover_hint = match &app.conv_detected_cover {
-                    Some(name) => format!("Padrão (pasta original): {name}"),
-                    None => "Padrão: imagem na pasta dos originais (cover/folder/front/...)"
-                        .to_string(),
-                };
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Imagem de capa").strong());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if !app.conv_cover_path.trim().is_empty()
-                            && gtk4::gtk_button_flat(ui, "↺ Original").clicked()
-                        {
-                            app.conv_cover_path.clear();
-                        }
-                        if gtk4::gtk_button_flat(ui, "Escolher imagem...").clicked() {
-                            actions.pick_path = Some(PathTarget::ConverterCoverImage);
-                        }
-                    });
-                });
-                ui.add_space(4.0);
-                egui::Frame::NONE
-                    .fill(entry_bg)
-                    .stroke(egui::Stroke::new(1.0_f32, border_color))
-                    .corner_radius(egui::CornerRadius::same(6))
-                    .inner_margin(egui::Margin::symmetric(8, 5))
-                    .show(ui, |ui| {
-                        let w = (ui.available_width() - 4.0).max(160.0);
-                        ui.add_sized(
-                            [w, 20.0],
-                            egui::TextEdit::singleline(&mut app.conv_cover_path)
-                                .hint_text(cover_hint.as_str())
-                                .frame(false),
-                        );
-                    });
-            });
-    }
-
-    draw_divider(ui, divider_color);
-
-    // Rodapé de navegação da Etapa 3
-    egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(16, 12))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                if gtk4::gtk_button_flat(ui, "← Anterior").clicked() {
-                    app.conv_step = ConverterStep::FormatAndQuality;
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if gtk4::gtk_button_suggested(ui, "Seguinte: Rever e Converter →").clicked() {
-                        app.conv_step = ConverterStep::ReviewAndRun;
-                        actions.preview_convert = true;
-                    }
-                });
-            });
-        });
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_conv_step_review(
-    ui: &mut egui::Ui,
-    app: &mut VeludoPlayerApp,
-    divider_color: egui::Color32,
-    muted_color: egui::Color32,
-    entry_bg: egui::Color32,
-    border_color: egui::Color32,
-    warn_col: egui::Color32,
-    actions: &mut UiActions,
-) {
-    let is_converting = app.tool_running && !app.tool_active_is_organizer;
-
-    if is_converting {
-        // Vista de progresso limpa e focada (avança automaticamente para Etapa 4 ao terminar)
-        egui::Frame::NONE
-            .inner_margin(egui::Margin::symmetric(16, 20))
-            .show(ui, |ui| {
-                let frac = if app.tool_total > 0 {
-                    app.tool_done as f32 / app.tool_total as f32
-                } else {
-                    0.0
-                };
-                let pct = (frac * 100.0).round() as u32;
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "A converter {}/{} ({pct}%)",
-                            app.tool_done, app.tool_total
-                        ))
-                        .size(15.0)
-                        .strong(),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if gtk4::gtk_button_destructive(ui, "Cancelar").clicked() {
-                            actions.cancel_tool = true;
-                        }
-                    });
-                });
-                ui.add_space(6.0);
-                ui.small(egui::RichText::new(&app.tool_current_label).color(muted_color));
-                ui.add_space(10.0);
-                gtk4::gtk_progress_bar(ui, frac);
-                ui.add_space(8.0);
-                ui.small(
-                    egui::RichText::new(
-                        "Ao terminar, será mostrado automaticamente o resultado final.",
-                    )
-                    .color(muted_color),
-                );
-            });
-        return;
-    }
-
-    // Resumo compacto antes de converter
-    let quality_desc = if app.conv_format.is_lossy() {
-        format!(
-            "{} • {}k",
-            app.conv_format.ext().to_ascii_uppercase(),
-            app.conv_bitrate_kbps
-        )
-    } else if app.conv_format == ConvertFormat::Flac {
-        format!("FLAC • nível {}", app.conv_flac_level)
-    } else {
-        "WAV • PCM 16-bit".to_string()
-    };
-    let dest_desc = if app.conv_same_folder {
-        "Mesma pasta dos originais".to_string()
-    } else if !app.conv_output_dir.trim().is_empty() {
-        app.conv_output_dir.trim().to_string()
-    } else {
-        resolve_music_dir(app.default_music_dir.as_deref())
-            .or_else(default_music_dir_path)
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "~/Música".to_string())
-    };
-    let org_desc = if app.conv_organize {
-        let t = app.conv_template.trim();
-        if t.is_empty() {
-            "{album}/{track} - {title}".to_string()
-        } else {
-            t.to_string()
-        }
-    } else {
-        "Sem subpastas (nome original)".to_string()
-    };
-    let cover_desc = match (app.conv_embed_cover, app.conv_copy_cover) {
-        (true, true) => "Anexar + copiar para destino",
-        (true, false) => "Apenas anexar à música",
-        (false, true) => "Apenas copiar para destino",
-        (false, false) => "Desligado",
-    };
-
-    egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(16, 12))
-        .show(ui, |ui| {
-            ui.label(egui::RichText::new("Resumo da conversão").strong());
-            ui.add_space(6.0);
-            egui::Grid::new("veludo_conv_summary_grid")
-                .num_columns(2)
-                .spacing([14.0, 5.0])
-                .show(ui, |ui| {
-                    ui.small(egui::RichText::new("Ficheiros:").color(muted_color));
-                    ui.small(format!("{}", app.conv_files.len()));
-                    ui.end_row();
-
-                    ui.small(egui::RichText::new("Formato:").color(muted_color));
-                    ui.small(&quality_desc);
-                    ui.end_row();
-
-                    ui.small(egui::RichText::new("Destino:").color(muted_color));
-                    ui.small(&dest_desc);
-                    ui.end_row();
-
-                    ui.small(egui::RichText::new("Organização:").color(muted_color));
-                    ui.small(&org_desc);
-                    ui.end_row();
-
-                    ui.small(egui::RichText::new("Metadados:").color(muted_color));
-                    ui.small(if app.conv_preserve_metadata {
-                        "Preservar etiquetas"
-                    } else {
-                        "Remover etiquetas"
-                    });
-                    ui.end_row();
-
-                    ui.small(egui::RichText::new("Capa:").color(muted_color));
-                    let cover_src_note = if !app.conv_embed_cover && !app.conv_copy_cover {
-                        String::new()
-                    } else if !app.conv_cover_path.trim().is_empty() {
-                        format!(" ({})", app.conv_cover_path.trim())
-                    } else if let Some(ref det) = app.conv_detected_cover {
-                        format!(" (auto: {det})")
-                    } else {
-                        " (pasta original)".to_string()
-                    };
-                    ui.small(format!("{cover_desc}{cover_src_note}"));
-                    ui.end_row();
-                });
-
-            let warnings = collect_quality_warnings(app);
-            if !warnings.is_empty() {
-                ui.add_space(8.0);
-                ui.small(
-                    egui::RichText::new(format!(
-                        "[!] {} ficheiro(s) têm qualidade original inferior a {} (podes ajustar na Etapa 2).",
-                        warnings.len(),
-                        quality_desc
-                    ))
-                    .color(warn_col),
-                );
-            }
-        });
-
-    draw_divider(ui, divider_color);
-
-    // Pré-visualização de destinos
-    egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(16, 12))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(format!(
-                        "Destinos previstos ({})",
-                        app.conv_preview.len()
-                    ))
-                    .strong(),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if gtk4::gtk_button_flat(ui, "↺ Atualizar").clicked() {
-                        actions.preview_convert = true;
-                    }
-                });
-            });
-            ui.add_space(6.0);
-            if app.conv_preview.is_empty() {
-                ui.small(
-                    egui::RichText::new("Clica em '↺ Atualizar' para ver os caminhos de destino.")
-                        .color(muted_color),
-                );
-            } else {
-                egui::Frame::NONE
-                    .fill(entry_bg)
-                    .stroke(egui::Stroke::new(1.0_f32, border_color))
-                    .corner_radius(egui::CornerRadius::same(8))
-                    .inner_margin(egui::Margin::same(8))
-                    .show(ui, |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt("veludo_conv_preview_scroll")
-                            .max_height(155.0)
-                            .auto_shrink([false, true])
-                            .show(ui, |ui| {
-                                for item in &app.conv_preview {
-                                    let line = if let Some(ref note) = item.note {
-                                        format!("{}  →  {}  [{}]", item.src_name, item.dst_rel, note)
-                                    } else {
-                                        format!("{}  →  {}", item.src_name, item.dst_rel)
-                                    };
-                                    ui.small(egui::RichText::new(line).color(muted_color));
-                                }
-                            });
-                    });
-            }
-        });
-
-    draw_divider(ui, divider_color);
-
-    // Rodapé de navegação + iniciar conversão
-    egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(16, 12))
-        .show(ui, |ui| {
-            let count = app.conv_files.len();
-            let can_start = !app.tool_running && count > 0 && app.ffmpeg_version.is_some();
-            let btn_label = if count == 1 {
-                format!("Converter 1 ficheiro para .{}", app.conv_format.ext())
-            } else {
-                format!("Converter {count} ficheiros para .{}", app.conv_format.ext())
-            };
-            ui.horizontal(|ui| {
-                if gtk4::gtk_button_flat(ui, "← Anterior").clicked() {
-                    app.conv_step = ConverterStep::OrganizeAndCover;
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add_enabled_ui(can_start, |ui| {
-                        if gtk4::gtk_button_suggested(ui, &btn_label).clicked() {
-                            actions.start_convert = true;
-                        }
-                    });
-                });
-            });
-        });
-}
-
-fn render_conv_step_done(
-    ctx: &egui::Context,
-    ui: &mut egui::Ui,
-    app: &mut VeludoPlayerApp,
-    divider_color: egui::Color32,
-    muted_color: egui::Color32,
-    ok_col: egui::Color32,
-    warn_col: egui::Color32,
-) {
-    let summary = app
-        .tool_last_summary
-        .clone()
-        .unwrap_or_else(|| "Conversão concluída.".to_string());
-    let has_errors = !app.tool_last_errors.is_empty();
-    let was_cancelled = summary.contains("cancelada");
-    let badge_color = if has_errors || was_cancelled {
-        warn_col
-    } else {
-        ok_col
-    };
-    let headline = if was_cancelled {
-        "Conversão cancelada"
-    } else if has_errors {
-        "Conversão concluída com avisos/erros"
-    } else {
-        "✓ Conversão concluída com sucesso"
-    };
-
-    egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(16, 18))
-        .show(ui, |ui| {
-            ui.label(egui::RichText::new(headline).size(16.0).strong().color(badge_color));
-            ui.add_space(6.0);
-            ui.label(&summary);
-
-            if let Some(ref dir) = app.conv_last_output_dir {
-                ui.add_space(4.0);
-                ui.small(
-                    egui::RichText::new(format!("Pasta de destino: {}", dir.display()))
-                        .color(muted_color),
-                );
-            }
-
-            if has_errors {
-                ui.add_space(10.0);
-                egui::CollapsingHeader::new(format!(
-                    "Ver {} erro(s)",
-                    app.tool_last_errors.len()
-                ))
-                .id_salt("veludo_conv_done_errors")
-                .default_open(app.tool_last_errors.len() <= 5)
-                .show(ui, |ui| {
-                    for err in app.tool_last_errors.iter().take(25) {
-                        ui.small(egui::RichText::new(err).color(muted_color));
-                    }
-                });
-            }
-        });
-
-    draw_divider(ui, divider_color);
-
-    egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(16, 12))
-        .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if let Some(ref dir) = app.conv_last_output_dir.clone() {
-                    if gtk4::gtk_button_suggested(ui, "Abrir pasta de destino").clicked() {
-                        if let Err(err) = open_folder_in_system(dir) {
-                            gtk4::adw_toast(ctx, &err);
-                        }
-                    }
-                }
-                if gtk4::gtk_button_flat(ui, "Nova conversão (limpar lista)").clicked() {
-                    app.conv_files.clear();
-                    app.conv_file_info.clear();
-                    app.conv_preview.clear();
-                    app.conv_detected_cover = None;
-                    app.tool_last_summary = None;
-                    app.tool_last_errors.clear();
-                    app.conv_step = ConverterStep::FilesAndDest;
-                }
-                if gtk4::gtk_button_flat(ui, "Manter lista e ajustar").clicked() {
-                    app.tool_last_summary = None;
-                    app.tool_last_errors.clear();
-                    app.conv_step = ConverterStep::FormatAndQuality;
-                }
-            });
-        });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1346,28 +1245,21 @@ fn render_organizer(
                 .inner_margin(egui::Margin::symmetric(16, 12))
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
                         ui.label(
-                            egui::RichText::new(format!(
-                                "Ficheiros de origem ({})",
-                                app.org_files.len()
-                            ))
-                            .strong(),
+                            egui::RichText::new(format!("Ficheiros de origem ({})", app.org_files.len()))
+                                .strong(),
                         );
-                        ui.add_space(8.0);
                         if gtk4::gtk_button_flat(ui, "Usar fila atual").clicked() {
                             actions.tool_use_playlist = Some(true);
                         }
-                        ui.add_space(10.0);
                         if gtk4::gtk_button_flat(ui, "Adicionar ficheiros...").clicked() {
                             actions.tool_pick_files = Some(true);
                         }
-                        ui.add_space(10.0);
                         if gtk4::gtk_button_flat(ui, "Adicionar pasta...").clicked() {
                             actions.tool_pick_folder = Some(true);
                         }
-                        if !app.org_files.is_empty()
-                            && gtk4::gtk_button_flat(ui, "Limpar").clicked()
-                        {
+                        if !app.org_files.is_empty() && gtk4::gtk_button_flat(ui, "Limpar").clicked() {
                             app.org_files.clear();
                             app.org_preview.clear();
                         }
@@ -1390,6 +1282,7 @@ fn render_organizer(
                 .inner_margin(egui::Margin::symmetric(16, 12))
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
                         ui.allocate_ui_with_layout(
                             egui::vec2(128.0, 26.0),
                             egui::Layout::left_to_right(egui::Align::Center),
@@ -1441,10 +1334,10 @@ fn render_organizer(
                         });
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
                         if gtk4::gtk_button_flat(ui, "Escolher...").clicked() {
                             actions.pick_path = Some(PathTarget::OrganizerOutputDir);
                         }
-                        ui.add_space(10.0);
                         let open_target = if app.org_output_dir.trim().is_empty() {
                             default_dir
                         } else {
@@ -1474,12 +1367,14 @@ fn render_organizer(
                     );
                 });
 
-            gtk4::adw_switch_row(
+            gtk4::adw_action_row(
                 ui,
                 "Sobrescrever ficheiros já existentes no destino",
                 Some("Desligado = ignora ficheiros que já existam"),
                 false,
-                &mut app.org_overwrite,
+                |ui| {
+                    gtk4::gtk_switch(ui, &mut app.org_overwrite);
+                },
             );
 
             draw_divider(ui, divider_color);
@@ -1490,6 +1385,7 @@ fn render_organizer(
                 .show(ui, |ui| {
                     let count = app.org_files.len();
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
                         ui.add_enabled_ui(!app.tool_running && count > 0, |ui| {
                             if gtk4::gtk_button_flat(ui, "Pré-visualizar destinos").clicked() {
                                 actions.preview_organize = true;
@@ -1506,7 +1402,9 @@ fn render_organizer(
                                 format!("{verb} {count} ficheiros")
                             };
                             let clicked = match app.org_mode {
-                                OrganizeMode::Copy => gtk4::gtk_button_suggested(ui, &lbl).clicked(),
+                                OrganizeMode::Copy => {
+                                    gtk4::gtk_button_suggested(ui, &lbl).clicked()
+                                }
                                 OrganizeMode::Move => {
                                     gtk4::gtk_button_destructive(ui, &lbl).clicked()
                                 }

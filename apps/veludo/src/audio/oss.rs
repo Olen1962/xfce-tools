@@ -2,7 +2,7 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::os::unix::io::AsRawFd;
 use std::sync::atomic::Ordering;
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -10,8 +10,8 @@ use ringbuf::traits::{Consumer, Observer};
 
 use crate::models::AudioEvent;
 
-use super::dsp::{shape_audio_sample, EqProcessor, SpectrumAnalyzer};
 use super::AudioSharedState;
+use super::dsp::{EqProcessor, SpectrumAnalyzer, shape_audio_sample};
 
 const SNDCTL_DSP_SPEED: libc::c_ulong = 0xc004_5002;
 const SNDCTL_DSP_SETFMT: libc::c_ulong = 0xc004_5005;
@@ -154,9 +154,7 @@ pub fn spawn_oss_writer(
                 }
 
                 if let Err(err) = cfg.file.write_all(&pcm_bytes) {
-                    let _ = evt_tx.send(AudioEvent::Error(format!(
-                        "Erro de escrita OSS: {err}"
-                    )));
+                    let _ = evt_tx.send(AudioEvent::Error(format!("Erro de escrita OSS: {err}")));
                     shared.is_playing.store(false, Ordering::Relaxed);
                     thread::sleep(Duration::from_millis(50));
                     continue;

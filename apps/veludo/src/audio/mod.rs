@@ -7,18 +7,18 @@ use std::collections::HashSet;
 #[cfg(target_os = "freebsd")]
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SampleRate, SizedSample, StreamConfig};
-use ringbuf::traits::{Consumer, Split};
 use ringbuf::HeapRb;
+use ringbuf::traits::{Consumer, Split};
 
 use crate::models::{AudioCommand, AudioEvent, AudioOutputOption};
 
 use self::decoder::decoder_thread_loop;
-use self::dsp::{shape_audio_sample, EqProcessor, SpectrumAnalyzer, EQ_BAND_COUNT, SPECTRUM_BARS};
+use self::dsp::{EQ_BAND_COUNT, EqProcessor, SPECTRUM_BARS, SpectrumAnalyzer, shape_audio_sample};
 
 pub struct AudioSharedState {
     pub is_playing: AtomicBool,
@@ -370,7 +370,17 @@ fn build_cpal_stream_for_device(
     initial_bal: f32,
     initial_muted: bool,
     initial_smooth_fade: bool,
-) -> Result<(cpal::Stream, ringbuf::HeapProd<f32>, Arc<AudioSharedState>, String, u32, usize), String> {
+) -> Result<
+    (
+        cpal::Stream,
+        ringbuf::HeapProd<f32>,
+        Arc<AudioSharedState>,
+        String,
+        u32,
+        usize,
+    ),
+    String,
+> {
     let candidates = collect_cpal_candidate_configs(device);
     if candidates.is_empty() {
         return Err(format!(

@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -514,9 +514,8 @@ pub fn decoder_thread_loop(
                     }
                     Err(SymphoniaError::DecodeError(_)) => continue,
                     Err(err) => {
-                        let _ = evt_tx.send(AudioEvent::Error(format!(
-                            "Erro de descodificação: {err}"
-                        )));
+                        let _ = evt_tx
+                            .send(AudioEvent::Error(format!("Erro de descodificação: {err}")));
                         shared.is_playing.store(false, Ordering::Release);
                         shared.has_active_decoder.store(false, Ordering::Release);
                         active = None;

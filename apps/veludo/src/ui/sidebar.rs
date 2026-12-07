@@ -1,11 +1,11 @@
 use eframe::egui;
 
 use crate::app::VeludoPlayerApp;
+use crate::models::{PrefSection, ToolSection, Track, format_time};
 use xfce_ui::gtk4;
-use crate::models::{format_time, PrefSection, ToolSection, Track};
 
-use super::widgets::{fit_sidebar_label, veludo_search_entry};
 use super::UiActions;
+use super::widgets::{fit_sidebar_label, veludo_search_entry};
 
 pub fn render(
     ui: &mut egui::Ui,
@@ -78,9 +78,7 @@ pub fn render(
         app.search_focused = false;
         ui.label(egui::RichText::new("Preferências").size(16.0).strong());
         ui.add_space(2.0);
-        ui.small(
-            egui::RichText::new("Escolhe uma categoria").color(app.gtk_cfg.palette.muted_fg),
-        );
+        ui.small(egui::RichText::new("Escolhe uma categoria").color(app.gtk_cfg.palette.muted_fg));
         ui.add_space(10.0);
 
         let box_height = (ui.available_height() - footer_reserved).max(88.0);
@@ -130,12 +128,8 @@ pub fn render(
                 });
             });
     } else {
-        let search_resp = veludo_search_entry(
-            ui,
-            &mut app.search_query,
-            "Pesquisar...",
-            app.is_dark,
-        );
+        let search_resp =
+            veludo_search_entry(ui, &mut app.search_query, "Pesquisar...", app.is_dark);
         app.search_focused = search_resp.has_focus();
         ui.add_space(8.0);
 
@@ -153,8 +147,7 @@ pub fn render(
             })
             .collect();
 
-        let filtered_total_secs: f64 =
-            filtered.iter().map(|(_, t)| t.duration_secs.max(0.0)).sum();
+        let filtered_total_secs: f64 = filtered.iter().map(|(_, t)| t.duration_secs.max(0.0)).sum();
         let count_label = if filtered_total_secs > 0.5 {
             format!(
                 "{} de {} faixas • {}",
@@ -284,8 +277,7 @@ pub fn render(
                                                     actions.play_next_idx = Some(idx);
                                                     ui.close_menu();
                                                 }
-                                                if idx > 0
-                                                    && ui.button("Mover para cima").clicked()
+                                                if idx > 0 && ui.button("Mover para cima").clicked()
                                                 {
                                                     actions.move_track = Some((idx, idx - 1));
                                                     ui.close_menu();

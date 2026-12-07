@@ -4,7 +4,7 @@ use eframe::egui;
 
 use crate::app::VeludoPlayerApp;
 use crate::audio::dsp::{
-    detect_eq_preset_id, eq_preset_display_name, find_eq_preset, EQ_BAND_COUNT, EQ_BAND_LABELS,
+    EQ_BAND_COUNT, EQ_BAND_LABELS, detect_eq_preset_id, eq_preset_display_name, find_eq_preset,
 };
 use crate::config::{
     default_config_dir, default_eq_presets_file_path, default_music_dir_path,
@@ -12,14 +12,15 @@ use crate::config::{
     read_location_pointer, resolve_config_dir_with_source, resolve_eq_presets_path,
     resolve_music_dir, resolve_playlist_path,
 };
-use xfce_ui::gtk4;
 use crate::models::{PathTarget, PrefSection, ThemeMode, Track};
-use crate::theme::{accent_preset_by_id, ACCENT_PRESETS};
+use crate::theme::{ACCENT_PRESETS, accent_preset_by_id};
+use xfce_ui::gtk4;
 
 use super::UiActions;
 
 fn draw_pref_divider(ui: &mut egui::Ui, divider_color: egui::Color32) {
-    let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    let (r, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
     ui.painter().line_segment(
         [
             egui::pos2(r.left() + 16.0, r.center().y),
@@ -228,223 +229,215 @@ fn render_audio(
         "Sem saída de áudio inicializada".to_string()
     };
 
-    gtk4::adw_preferences_group(
-        ui,
-        Some("Som e Áudio"),
-        Some(&audio_backend_desc),
-        |ui| {
-            egui::Frame::NONE
-                .inner_margin(egui::Margin::symmetric(16, 12))
-                .show(ui, |ui| {
-                    if let Some(ref err_msg) = app.audio_error {
-                        ui.colored_label(
-                            egui::Color32::from_rgb(224, 60, 60),
-                            format!("⚠ {err_msg}"),
-                        );
-                        ui.add_space(8.0);
-                    }
-
-                    let row_w = ui.available_width();
-                    let label_col_w = 142.0_f32;
-                    let right_col_w = 116.0_f32;
-                    let slider_w = (row_w - label_col_w - right_col_w - 16.0).max(80.0);
-
-                    // Volume + Silenciar
-                    ui.horizontal(|ui| {
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(label_col_w, 24.0),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
-                                let vol_icon = if app.muted || app.volume <= 0.01 {
-                                    "🔇"
-                                } else if app.volume < 0.5 {
-                                    "🔉"
-                                } else {
-                                    "🔊"
-                                };
-                                if gtk4::gtk_button_flat(ui, vol_icon).clicked() {
-                                    app.muted = !app.muted;
-                                    app.sync_sound_params_to_engine();
-                                }
-                                ui.label("Volume");
-                            },
-                        );
-                        let slider = egui::Slider::new(&mut app.volume, 0.0..=1.0).show_value(false);
-                        if ui.add_sized([slider_w, 20.0], slider).changed() {
-                            if app.volume > 0.01 {
-                                app.muted = false;
-                            }
-                            app.sync_sound_params_to_engine();
-                        }
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(right_col_w, 24.0),
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                let vol_pct = if app.muted {
-                                    "Mudo".to_string()
-                                } else {
-                                    format!("{}%", (app.volume * 100.0).round() as u32)
-                                };
-                                ui.small(vol_pct);
-                            },
-                        );
-                    });
-
-                    ui.add_space(10.0);
-
-                    // Balanço Estéreo Esquerda / Direita
-                    ui.horizontal(|ui| {
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(label_col_w, 24.0),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.label("Balanço L/R");
-                            },
-                        );
-                        let bal_slider =
-                            egui::Slider::new(&mut app.balance, -1.0..=1.0).show_value(false);
-                        if ui.add_sized([slider_w, 20.0], bal_slider).changed() {
-                            app.sync_sound_params_to_engine();
-                        }
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(right_col_w, 24.0),
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
-                                let bal_label = if app.balance.abs() < 0.03 {
-                                    "Centro".to_string()
-                                } else if app.balance < 0.0 {
-                                    format!("E {:.0}%", (-app.balance * 100.0).round())
-                                } else {
-                                    format!("D {:.0}%", (app.balance * 100.0).round())
-                                };
-                                ui.small(bal_label);
-                                if app.balance.abs() >= 0.03
-                                    && gtk4::gtk_button_flat(ui, "Centrar").clicked()
-                                {
-                                    app.balance = 0.0;
-                                    app.sync_sound_params_to_engine();
-                                }
-                            },
-                        );
-                    });
-
-                    ui.add_space(10.0);
-
-                    // Pré-amplificador com limitador suave anti-distorção
-                    ui.horizontal(|ui| {
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(label_col_w, 24.0),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.label("Pré-amplificador");
-                            },
-                        );
-                        let preamp_slider =
-                            egui::Slider::new(&mut app.preamp, 0.5..=1.5).show_value(false);
-                        if ui
-                            .add_sized([slider_w, 20.0], preamp_slider)
-                            .on_hover_text("Ganho adicional com limitador suave anti-distorção")
-                            .changed()
-                        {
-                            app.sync_sound_params_to_engine();
-                        }
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(right_col_w, 24.0),
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
-                                ui.small(format!("{}%", (app.preamp * 100.0).round() as u32));
-                                if (app.preamp - 1.0).abs() >= 0.015
-                                    && gtk4::gtk_button_flat(ui, "100%").clicked()
-                                {
-                                    app.preamp = 1.0;
-                                    app.sync_sound_params_to_engine();
-                                }
-                            },
-                        );
-                    });
-                });
-
-            draw_pref_divider(ui, divider_color);
-
-            if gtk4::adw_switch_row(
-                ui,
-                "Suavização anti-clique",
-                Some("Fade suave ao iniciar e pausar a faixa"),
-                false,
-                &mut app.smooth_fade,
-            ) {
-                app.sync_sound_params_to_engine();
-            }
-
-            if gtk4::adw_switch_row(
-                ui,
-                "Normalização automática (ReplayGain)",
-                Some("Equilibra o volume entre álbuns e faixas"),
-                false,
-                &mut app.replaygain_enabled,
-            ) {
-                app.sync_sound_params_to_engine();
-            }
-
-            // Seleção de dispositivo de saída e diagnóstico
-            egui::Frame::NONE
-                .inner_margin(egui::Margin::symmetric(16, 12))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(106.0, 26.0),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.label("Dispositivo");
-                            },
-                        );
-                        let current_label = app
-                            .audio_outputs
-                            .iter()
-                            .find(|o| o.id == app.selected_output_id)
-                            .map(|o| o.label.as_str())
-                            .unwrap_or("Automático (Recomendado)");
-
-                        let mut chosen_id = app.selected_output_id.clone();
-                        let combo_w = (ui.available_width() - 4.0).clamp(180.0, 460.0);
-                        egui::ComboBox::from_id_salt("audio_output_select")
-                            .selected_text(current_label)
-                            .width(combo_w)
-                            .show_ui(ui, |ui| {
-                                for opt in &app.audio_outputs {
-                                    ui.selectable_value(&mut chosen_id, opt.id.clone(), &opt.label);
-                                }
-                            });
-                        if chosen_id != app.selected_output_id {
-                            actions.switch_output = Some(chosen_id);
-                        }
-                    });
-
+    gtk4::adw_preferences_group(ui, Some("Som e Áudio"), Some(&audio_backend_desc), |ui| {
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(16, 12))
+            .show(ui, |ui| {
+                if let Some(ref err_msg) = app.audio_error {
+                    ui.colored_label(egui::Color32::from_rgb(224, 60, 60), format!("⚠ {err_msg}"));
                     ui.add_space(8.0);
+                }
 
-                    ui.horizontal_wrapped(|ui| {
-                        if gtk4::gtk_button_flat(ui, "🔄 Reiniciar Saída").clicked() {
-                            actions.reinit_audio = true;
+                let row_w = ui.available_width();
+                let label_col_w = 142.0_f32;
+                let right_col_w = 116.0_f32;
+                let slider_w = (row_w - label_col_w - right_col_w - 16.0).max(80.0);
+
+                // Volume + Silenciar
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(label_col_w, 24.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
+                            let vol_icon = if app.muted || app.volume <= 0.01 {
+                                "🔇"
+                            } else if app.volume < 0.5 {
+                                "🔉"
+                            } else {
+                                "🔊"
+                            };
+                            if gtk4::gtk_button_flat(ui, vol_icon).clicked() {
+                                app.muted = !app.muted;
+                                app.sync_sound_params_to_engine();
+                            }
+                            ui.label("Volume");
+                        },
+                    );
+                    let slider = egui::Slider::new(&mut app.volume, 0.0..=1.0).show_value(false);
+                    if ui.add_sized([slider_w, 20.0], slider).changed() {
+                        if app.volume > 0.01 {
+                            app.muted = false;
                         }
-                        if gtk4::gtk_button_flat(ui, "🔔 Testar Som").clicked() {
-                            actions.test_tone = true;
-                        }
-                    });
-                    ui.add_space(4.0);
-                    ui.small(
-                        egui::RichText::new(if has_loaded {
-                            "Nota: pára a faixa atual (⏹) para ouvir o tom de teste."
-                        } else {
-                            "Nota: saídas sem colunas ligadas (ex.: HDMI) ficam silenciosas no teste."
-                        })
-                        .color(muted_color),
+                        app.sync_sound_params_to_engine();
+                    }
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(right_col_w, 24.0),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            let vol_pct = if app.muted {
+                                "Mudo".to_string()
+                            } else {
+                                format!("{}%", (app.volume * 100.0).round() as u32)
+                            };
+                            ui.small(vol_pct);
+                        },
                     );
                 });
-        },
-    );
+
+                ui.add_space(10.0);
+
+                // Balanço Estéreo Esquerda / Direita
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(label_col_w, 24.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.label("Balanço L/R");
+                        },
+                    );
+                    let bal_slider =
+                        egui::Slider::new(&mut app.balance, -1.0..=1.0).show_value(false);
+                    if ui.add_sized([slider_w, 20.0], bal_slider).changed() {
+                        app.sync_sound_params_to_engine();
+                    }
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(right_col_w, 24.0),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
+                            let bal_label = if app.balance.abs() < 0.03 {
+                                "Centro".to_string()
+                            } else if app.balance < 0.0 {
+                                format!("E {:.0}%", (-app.balance * 100.0).round())
+                            } else {
+                                format!("D {:.0}%", (app.balance * 100.0).round())
+                            };
+                            ui.small(bal_label);
+                            if app.balance.abs() >= 0.03
+                                && gtk4::gtk_button_flat(ui, "Centrar").clicked()
+                            {
+                                app.balance = 0.0;
+                                app.sync_sound_params_to_engine();
+                            }
+                        },
+                    );
+                });
+
+                ui.add_space(10.0);
+
+                // Pré-amplificador com limitador suave anti-distorção
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(label_col_w, 24.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.label("Pré-amplificador");
+                        },
+                    );
+                    let preamp_slider =
+                        egui::Slider::new(&mut app.preamp, 0.5..=1.5).show_value(false);
+                    if ui
+                        .add_sized([slider_w, 20.0], preamp_slider)
+                        .on_hover_text("Ganho adicional com limitador suave anti-distorção")
+                        .changed()
+                    {
+                        app.sync_sound_params_to_engine();
+                    }
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(right_col_w, 24.0),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
+                            ui.small(format!("{}%", (app.preamp * 100.0).round() as u32));
+                            if (app.preamp - 1.0).abs() >= 0.015
+                                && gtk4::gtk_button_flat(ui, "100%").clicked()
+                            {
+                                app.preamp = 1.0;
+                                app.sync_sound_params_to_engine();
+                            }
+                        },
+                    );
+                });
+            });
+
+        draw_pref_divider(ui, divider_color);
+
+        if gtk4::adw_switch_row(
+            ui,
+            "Suavização anti-clique",
+            Some("Fade suave ao iniciar e pausar a faixa"),
+            false,
+            &mut app.smooth_fade,
+        ) {
+            app.sync_sound_params_to_engine();
+        }
+
+        if gtk4::adw_switch_row(
+            ui,
+            "Normalização automática (ReplayGain)",
+            Some("Equilibra o volume entre álbuns e faixas"),
+            false,
+            &mut app.replaygain_enabled,
+        ) {
+            app.sync_sound_params_to_engine();
+        }
+
+        // Seleção de dispositivo de saída e diagnóstico
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(16, 12))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(106.0, 26.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.label("Dispositivo");
+                        },
+                    );
+                    let current_label = app
+                        .audio_outputs
+                        .iter()
+                        .find(|o| o.id == app.selected_output_id)
+                        .map(|o| o.label.as_str())
+                        .unwrap_or("Automático (Recomendado)");
+
+                    let mut chosen_id = app.selected_output_id.clone();
+                    let combo_w = (ui.available_width() - 4.0).clamp(180.0, 460.0);
+                    egui::ComboBox::from_id_salt("audio_output_select")
+                        .selected_text(current_label)
+                        .width(combo_w)
+                        .show_ui(ui, |ui| {
+                            for opt in &app.audio_outputs {
+                                ui.selectable_value(&mut chosen_id, opt.id.clone(), &opt.label);
+                            }
+                        });
+                    if chosen_id != app.selected_output_id {
+                        actions.switch_output = Some(chosen_id);
+                    }
+                });
+
+                ui.add_space(8.0);
+
+                ui.horizontal_wrapped(|ui| {
+                    if gtk4::gtk_button_flat(ui, "🔄 Reiniciar Saída").clicked() {
+                        actions.reinit_audio = true;
+                    }
+                    if gtk4::gtk_button_flat(ui, "🔔 Testar Som").clicked() {
+                        actions.test_tone = true;
+                    }
+                });
+                ui.add_space(4.0);
+                ui.small(
+                    egui::RichText::new(if has_loaded {
+                        "Nota: pára a faixa atual (⏹) para ouvir o tom de teste."
+                    } else {
+                        "Nota: saídas sem colunas ligadas (ex.: HDMI) ficam silenciosas no teste."
+                    })
+                    .color(muted_color),
+                );
+            });
+    });
 }
 
 fn render_equalizer(
@@ -466,13 +459,7 @@ fn render_equalizer(
         Some("Equalizador Gráfico (10 Bandas)"),
         Some("Ajuste tonal em tempo real sem distorção (31 Hz a 16 kHz)"),
         |ui| {
-            if gtk4::adw_switch_row(
-                ui,
-                "Ativar equalizador",
-                None,
-                false,
-                &mut app.eq_enabled,
-            ) {
+            if gtk4::adw_switch_row(ui, "Ativar equalizador", None, false, &mut app.eq_enabled) {
                 app.sync_sound_params_to_engine();
             }
 
@@ -649,14 +636,13 @@ fn render_equalizer(
                                     app.sync_sound_params_to_engine();
                                 }
                                 ui.small(egui::RichText::new(preset_txt).color(muted_color));
-                                ui.small(
-                                    egui::RichText::new(active_txt)
-                                        .color(if active_differs {
-                                            ui.visuals().strong_text_color()
-                                        } else {
-                                            muted_color
-                                        }),
-                                );
+                                ui.small(egui::RichText::new(active_txt).color(
+                                    if active_differs {
+                                        ui.visuals().strong_text_color()
+                                    } else {
+                                        muted_color
+                                    },
+                                ));
                             },
                         );
                     });
@@ -850,7 +836,9 @@ fn render_library(
     gtk4::adw_preferences_group(
         ui,
         Some("Caminhos e Ficheiros"),
-        Some("Pasta de configuração (XDG / location.toml), presets EQ, lista de sessão e pasta inicial"),
+        Some(
+            "Pasta de configuração (XDG / location.toml), presets EQ, lista de sessão e pasta inicial",
+        ),
         |ui| {
             // 1. Pasta de configuração base (CLI > VELUDO_CONFIG_DIR > location.toml > padrão XDG)
             egui::Frame::NONE

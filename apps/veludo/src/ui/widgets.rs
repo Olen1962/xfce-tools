@@ -1,8 +1,8 @@
 use eframe::egui;
 
 use crate::app::VeludoPlayerApp;
+use crate::models::{Track, format_file_size, format_time};
 use xfce_ui::gtk4;
-use crate::models::{format_file_size, format_time, Track};
 
 fn measure_text_width(ui: &egui::Ui, text: &str) -> f32 {
     let font_id = egui::TextStyle::Body.resolve(ui.style());
@@ -37,8 +37,8 @@ pub fn fit_sidebar_label(
     while lo <= hi {
         let mid = (lo + hi) / 2;
         let head: String = chars[..mid].iter().collect();
-        let trimmed = head
-            .trim_end_matches(|c: char| c.is_whitespace() || c == '-' || c == '—' || c == ',');
+        let trimmed =
+            head.trim_end_matches(|c: char| c.is_whitespace() || c == '-' || c == '—' || c == ',');
         let candidate = format!("{trimmed}{marker}{dur_suffix}");
         if measure_text_width(ui, &candidate) <= max_width {
             best = Some(candidate);
@@ -62,8 +62,8 @@ pub fn fit_sidebar_label(
     while lo2 <= hi2 {
         let mid = (lo2 + hi2) / 2;
         let head: String = chars[..mid].iter().collect();
-        let trimmed = head
-            .trim_end_matches(|c: char| c.is_whitespace() || c == '-' || c == '—' || c == ',');
+        let trimmed =
+            head.trim_end_matches(|c: char| c.is_whitespace() || c == '-' || c == '—' || c == ',');
         let candidate = format!("{trimmed}{marker}");
         if measure_text_width(ui, &candidate) <= max_width {
             best2 = Some(candidate);
@@ -76,10 +76,7 @@ pub fn fit_sidebar_label(
         }
     }
 
-    (
-        best2.unwrap_or_else(|| format!("{prefix}{marker}")),
-        true,
-    )
+    (best2.unwrap_or_else(|| format!("{prefix}{marker}")), true)
 }
 
 pub fn veludo_search_entry(
@@ -221,10 +218,14 @@ pub fn render_cover_card(
             );
             let rect = resp.rect;
             let center = rect.center();
-            ui.painter()
-                .set(outer_idx, egui::Shape::circle_filled(center, r_outer, halo_outer));
-            ui.painter()
-                .set(inner_idx, egui::Shape::circle_filled(center, r_inner, halo_inner));
+            ui.painter().set(
+                outer_idx,
+                egui::Shape::circle_filled(center, r_outer, halo_outer),
+            );
+            ui.painter().set(
+                inner_idx,
+                egui::Shape::circle_filled(center, r_inner, halo_inner),
+            );
             ui.painter().set(
                 bg_idx,
                 egui::Shape::rect_filled(rect, egui::CornerRadius::same(16), card_bg),
@@ -266,7 +267,7 @@ pub fn render_cover_card(
     });
 }
 
-pub fn render_drop_overlay(ctx: &egui::Context, is_dark: bool) {
+pub fn render_drop_overlay(ctx: &egui::Context, is_dark: bool, target_label: &str) {
     let bg = if is_dark {
         egui::Color32::from_rgba_unmultiplied(36, 36, 44, 235)
     } else {
@@ -290,11 +291,9 @@ pub fn render_drop_overlay(ctx: &egui::Context, is_dark: bool) {
                     ui.vertical_centered(|ui| {
                         ui.label(egui::RichText::new("🎵").size(36.0));
                         ui.add_space(6.0);
-                        ui.label(
-                            egui::RichText::new("Larga aqui os ficheiros ou pastas de áudio")
-                                .size(16.0)
-                                .strong(),
-                        );
+                        ui.label(egui::RichText::new(target_label).size(16.0).strong());
+                        ui.add_space(4.0);
+                        ui.small("Solta para adicionar ficheiros ou pastas");
                     });
                 });
         });
@@ -336,11 +335,7 @@ pub fn render_track_details_window(ctx: &egui::Context, app: &mut VeludoPlayerAp
                         egui::Sense::hover(),
                     );
                     let p = ui.painter_at(r);
-                    p.rect_filled(
-                        r,
-                        egui::CornerRadius::same(10),
-                        app.gtk_cfg.palette.card_bg,
-                    );
+                    p.rect_filled(r, egui::CornerRadius::same(10), app.gtk_cfg.palette.card_bg);
                     p.rect_stroke(
                         r,
                         egui::CornerRadius::same(10),
